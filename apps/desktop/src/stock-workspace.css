@@ -1,0 +1,493 @@
+/* =========================================================
+   GOLDEN ROSE — DESKTOP STOCK WORKSPACE
+   ========================================================= */
+
+.gs-workspace {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-width: 0;
+  width: 100%;
+  color: var(--gr-theme-text);
+}
+
+.gs-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.gs-heading h2 {
+  margin: 5px 0 7px;
+  font-size: 27px;
+  color: var(--gr-theme-text);
+}
+
+.gs-heading p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--gr-theme-muted);
+}
+
+.gs-kicker {
+  color: var(--gr-theme-gold);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: .1em;
+}
+
+.gs-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* =========================================================
+   METRICS
+   ========================================================= */
+
+.gs-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gs-metric {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 9px;
+  background: var(--gr-theme-surface);
+}
+
+.gs-metric span {
+  color: var(--gr-theme-muted);
+  font-size: 11px;
+}
+
+.gs-metric strong {
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   MODULE PANELS
+   ========================================================= */
+
+.gs-panel {
+  display: grid;
+  align-content: start;
+  gap: 15px;
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 9px;
+  background: var(--gr-theme-surface);
+}
+
+.gs-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gs-panel h3,
+.gs-panel h4 {
+  margin: 0;
+  color: var(--gr-theme-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.gs-section-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gs-section-heading h3 svg {
+  color: var(--gr-theme-gold);
+}
+
+.gs-muted {
+  margin: 0;
+  color: var(--gr-theme-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.gs-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 5px;
+  color: var(--gr-theme-text);
+  background: var(--gr-theme-surface-alt);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* =========================================================
+   SEARCH
+   ========================================================= */
+
+.gs-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.gs-search-input {
+  display: flex;
+  align-items: center;
+  flex: 1 1 230px;
+  gap: 9px;
+  min-width: 0;
+  padding-left: 12px;
+  border: 1px solid var(--gr-theme-control-border);
+  border-radius: 7px;
+  background: var(--gr-theme-input);
+}
+
+.gs-search-input > svg {
+  flex-shrink: 0;
+  color: var(--gr-theme-gold);
+}
+
+.gs-search-input > input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+}
+
+.gs-search > select {
+  flex: 0 1 170px;
+  min-width: 140px;
+  min-height: 40px;
+  font-size: 12px;
+}
+
+.gs-search > button {
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   RECORD TABLES
+   ========================================================= */
+
+.gs-table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 7px;
+  scrollbar-width: thin;
+}
+
+.gs-table {
+  width: 100%;
+  min-width: 660px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+  color: var(--gr-theme-text);
+}
+
+.gs-table th {
+  padding: 12px;
+  border-bottom: 1px solid var(--gr-theme-border);
+  background: var(--gr-theme-surface-alt);
+  color: var(--gr-theme-muted);
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .035em;
+}
+
+.gs-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--gr-theme-border);
+  vertical-align: middle;
+  line-height: 1.5;
+}
+
+.gs-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.gs-table tbody tr:hover {
+  background: var(--gr-theme-surface-alt);
+}
+
+.gs-table td:first-child {
+  width: 28%;
+}
+
+.gs-table td strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.gs-table td small {
+  display: block;
+  margin-top: 4px;
+  color: var(--gr-theme-muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.gs-table td button {
+  min-height: 32px;
+  padding: 6px 10px;
+}
+
+/* =========================================================
+   PRODUCT EDITORS
+   ========================================================= */
+
+.gs-editor-container,
+.gs-editor {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gs-editor-container {
+  padding: 13px;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 9px;
+  background: var(--gr-theme-surface-alt);
+}
+
+.gs-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+
+.gs-form-grid label {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  color: var(--gr-theme-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gs-form-grid input,
+.gs-form-grid select,
+.gs-form-grid textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--gr-theme-control-border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  background: var(--gr-theme-input);
+  color: var(--gr-theme-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.gs-form-grid textarea {
+  resize: vertical;
+  line-height: 1.65;
+}
+
+.gs-full {
+  grid-column: 1 / -1;
+}
+
+.gs-workspace fieldset {
+  min-width: 0;
+  gap: 15px;
+}
+
+.gs-workspace fieldset > button {
+  justify-self: start;
+}
+
+.gs-publication {
+  padding-top: 13px;
+  border-top: 1px solid var(--gr-theme-border);
+}
+
+.gs-variant {
+  min-width: 0;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 7px;
+}
+
+.gs-variant summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gs-variant summary small {
+  display: block;
+  margin-top: 4px;
+  color: var(--gr-theme-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.gs-variant[open] summary {
+  border-bottom: 1px solid var(--gr-theme-border);
+  background: var(--gr-theme-surface-alt);
+}
+
+.gs-variant > form {
+  padding: 15px;
+}
+
+/* =========================================================
+   STOCK LOCATIONS
+   ========================================================= */
+
+.gs-location-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gs-location {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 7px;
+}
+
+.gs-location > svg {
+  flex-shrink: 0;
+  color: var(--gr-theme-gold);
+}
+
+.gs-location > div {
+  min-width: 0;
+}
+
+.gs-location strong,
+.gs-location small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.gs-location strong {
+  font-size: 12px;
+}
+
+.gs-location small {
+  margin-top: 4px;
+  color: var(--gr-theme-muted);
+  font-size: 10px;
+}
+
+/* =========================================================
+   REQUEST RECOVERY AND FEEDBACK
+   ========================================================= */
+
+.gs-notice {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--gr-theme-border);
+  border-radius: 7px;
+  background: var(--gr-theme-surface);
+  color: var(--gr-theme-text);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.gs-notice--error {
+  border-color: var(--gr-theme-danger-border);
+  background: var(--gr-theme-danger-bg);
+  color: var(--gr-theme-danger);
+}
+
+.gs-recovery {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--gr-theme-control-border);
+  border-radius: 8px;
+  background: var(--gr-theme-surface-alt);
+}
+
+.gs-recovery > strong {
+  font-size: 13px;
+}
+
+/* =========================================================
+   PAGINATION
+   ========================================================= */
+
+.gs-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.gs-pagination button {
+  min-height: 34px;
+  padding: 7px 10px;
+}
+
+/* =========================================================
+   SMALLER DESKTOP WINDOWS
+   ========================================================= */
+
+@media screen and (max-width: 1100px) {
+  .gs-metric-grid,
+  .gs-location-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gs-panel {
+    padding: 13px;
+  }
+}
+
+@media screen and (max-width: 700px) {
+  .gs-form-grid,
+  .gs-location-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gs-metric strong {
+    font-size: 21px;
+  }
+
+  .gs-heading h2 {
+    font-size: 23px;
+  }
+}

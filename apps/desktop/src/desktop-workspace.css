@@ -1,0 +1,1109 @@
+/* =========================================================
+   GOLDEN ROSE PERFUME
+   NATIVE DESKTOP WORKSPACE
+
+   Screen colors are defined in styles.css.
+   Printed receipts retain their original print styling.
+   ========================================================= */
+
+@media screen {
+  /* =======================================================
+     APPLICATION VIEWPORT
+     ======================================================= */
+
+  body {
+    background: var(--gr-theme-bg);
+  }
+
+  body:has(.gd-workspace),
+  body:has(.gd-pos-workspace) {
+    overflow: hidden;
+  }
+
+  .gd-workspace,
+  .gd-pos-workspace {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    min-width: 0;
+
+    overflow: hidden;
+
+    background: var(--gr-theme-bg);
+    color: var(--gr-theme-text);
+  }
+
+  .gd-workspace *,
+  .gd-pos-toolbar * {
+    box-sizing: border-box;
+  }
+
+  .gd-workspace {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+
+    font-family:
+      Inter,
+      "Segoe UI",
+      Arial,
+      sans-serif;
+  }
+
+  .gd-workspace--collapsed {
+    grid-template-columns: 58px minmax(0, 1fr);
+  }
+
+  /* =======================================================
+     COMMON WORKSPACE CONTROLS
+     ======================================================= */
+
+  .gd-workspace button,
+  .gd-pos-toolbar button {
+    min-height: 34px;
+    font-size: 12px;
+    font-weight: 500;
+
+    transition:
+      background 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .gd-workspace button:focus-visible,
+  .gd-pos-toolbar button:focus-visible {
+    outline: 2px solid var(--gr-theme-gold);
+    outline-offset: 2px;
+  }
+
+  button.gd-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    min-height: 39px;
+    padding: 9px 16px;
+
+    border: 1px solid var(--gr-theme-button);
+    border-radius: 7px;
+
+    background: var(--gr-theme-button);
+    color: var(--gr-theme-on-gold);
+
+    font-weight: 650;
+  }
+
+  button.gd-primary:hover:not(:disabled) {
+    background: var(--gr-theme-button-hover);
+    border-color: var(--gr-theme-button-hover);
+    color: var(--gr-theme-on-gold);
+  }
+
+  button.gd-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+
+    min-height: 38px;
+    padding: 8px 12px;
+
+    border: 1px solid var(--gr-theme-border);
+    border-radius: 7px;
+
+    background: var(--gr-theme-surface);
+    color: var(--gr-theme-text);
+  }
+
+  button.gd-secondary:hover:not(:disabled) {
+    background: var(--gr-theme-surface-alt);
+    border-color: var(--gr-theme-control-border);
+  }
+
+  button.gd-toolbar-button {
+    min-height: 32px;
+    padding: 7px 9px;
+
+    border: 1px solid transparent;
+    border-radius: 6px;
+
+    background: transparent;
+    color: var(--gr-theme-muted);
+  }
+
+  button.gd-toolbar-button:hover:not(:disabled) {
+    background: var(--gr-theme-surface-alt);
+    color: var(--gr-theme-text);
+  }
+
+  .gd-muted {
+    color: var(--gr-theme-muted);
+  }
+
+  .gd-warning {
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-kicker {
+    margin: 0;
+
+    color: var(--gr-theme-gold);
+
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.12em;
+    line-height: 1.5;
+  }
+
+  /* =======================================================
+     NAVIGATION RAIL
+     ======================================================= */
+
+  .gd-sidebar {
+    display: flex;
+    flex-direction: column;
+
+    min-width: 0;
+    min-height: 0;
+
+    overflow: hidden;
+
+    background: var(--gr-theme-sidebar);
+    border-right: 1px solid var(--gr-theme-border);
+  }
+
+  .gd-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+
+    flex-shrink: 0;
+
+    min-height: 62px;
+
+    padding: 10px 14px;
+
+    border-bottom: 1px solid var(--gr-theme-border);
+  }
+
+  .gd-brand img {
+    display: block;
+
+    width: 33px;
+    height: 37px;
+
+    flex-shrink: 0;
+
+    object-fit: contain;
+  }
+
+  .gd-brand > div {
+    min-width: 0;
+  }
+
+  .gd-brand strong {
+    display: block;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    color: var(--gr-theme-gold);
+    font-size: 13px;
+  }
+
+  .gd-brand small {
+    display: block;
+    margin-top: 3px;
+
+    color: var(--gr-theme-muted);
+    font-size: 10px;
+    line-height: 1.4;
+  }
+
+  .gd-navigation {
+    display: grid;
+    align-content: start;
+
+    flex: 1;
+
+    min-height: 0;
+    min-width: 0;
+
+    gap: 15px;
+    padding: 12px 8px;
+
+    overflow-x: hidden;
+    overflow-y: auto;
+
+    scrollbar-width: thin;
+    scrollbar-color:
+      var(--gr-theme-control-border)
+      transparent;
+  }
+
+  .gd-navigation-group {
+    display: grid;
+    gap: 3px;
+
+    min-width: 0;
+  }
+
+  .gd-navigation-group > p {
+    margin: 0 0 5px;
+    padding-left: 9px;
+
+    color: var(--gr-theme-muted);
+
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+
+  .gd-navigation-group > button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+
+    gap: 10px;
+    padding: 7px 9px;
+
+    border: 1px solid transparent;
+    border-radius: 6px;
+
+    background: transparent;
+    color: var(--gr-theme-muted);
+
+    text-align: left;
+  }
+
+  .gd-navigation-group > button > svg {
+    flex-shrink: 0;
+  }
+
+  .gd-navigation-group > button > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .gd-navigation-group > button:hover:not(:disabled) {
+    background: var(--gr-theme-surface-alt);
+    color: var(--gr-theme-text);
+  }
+
+  .gd-navigation-group > button[aria-current="page"] {
+    border-color: var(--gr-theme-accent-border);
+
+    background: var(--gr-theme-accent-soft);
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-workspace--collapsed .gd-brand {
+    justify-content: center;
+    padding-inline: 6px;
+  }
+
+  .gd-workspace--collapsed .gd-navigation {
+    gap: 8px;
+    padding: 9px 6px;
+  }
+
+  .gd-workspace--collapsed .gd-navigation-group {
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--gr-theme-border);
+  }
+
+  .gd-workspace--collapsed
+    .gd-navigation-group:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .gd-workspace--collapsed
+    .gd-navigation-group > button {
+    justify-content: center;
+    min-height: 37px;
+    padding: 7px;
+  }
+
+  button.gd-sidebar-toggle {
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    min-height: 43px;
+    margin: 8px 7px;
+    padding: 8px;
+
+    border-color: var(--gr-theme-border);
+    background: transparent;
+
+    color: var(--gr-theme-muted);
+  }
+
+  .gd-sidebar-toggle:hover:not(:disabled) {
+    color: var(--gr-theme-gold);
+    background: var(--gr-theme-surface-alt);
+  }
+
+  /* =======================================================
+     MAIN CONTENT AND TOP TOOLBAR
+     ======================================================= */
+
+  .gd-workspace-main {
+    display: grid;
+
+    grid-template-rows:
+      62px
+      minmax(0, 1fr)
+      27px;
+
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .gd-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+
+    min-width: 0;
+
+    padding: 0 18px;
+
+    background: var(--gr-theme-surface);
+    border-bottom: 1px solid var(--gr-theme-border);
+  }
+
+  .gd-topbar-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    min-width: 0;
+  }
+
+  .gd-topbar-title h1 {
+    margin: 0;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    font-family:
+      Inter,
+      "Segoe UI",
+      Arial,
+      sans-serif;
+
+    color: var(--gr-theme-text);
+
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .gd-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    flex-shrink: 0;
+  }
+
+  .gd-employee {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    min-width: 0;
+
+    padding-left: 13px;
+
+    border-left: 1px solid var(--gr-theme-border);
+  }
+
+  .gd-avatar {
+    display: grid;
+    place-items: center;
+
+    width: 32px;
+    height: 32px;
+
+    flex-shrink: 0;
+
+    border: 1px solid var(--gr-theme-control-border);
+    border-radius: 50%;
+
+    background: var(--gr-theme-accent-soft);
+    color: var(--gr-theme-gold);
+
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .gd-employee > div {
+    display: grid;
+    gap: 3px;
+
+    max-width: 150px;
+  }
+
+  .gd-employee strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .gd-employee small {
+    color: var(--gr-theme-muted);
+    font-size: 10px;
+  }
+
+  .gd-content {
+    min-width: 0;
+    min-height: 0;
+
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    padding: 22px;
+
+    scrollbar-width: thin;
+    scrollbar-color:
+      var(--gr-theme-control-border)
+      transparent;
+  }
+
+  .gd-content::-webkit-scrollbar,
+  .gd-navigation::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .gd-content::-webkit-scrollbar-track,
+  .gd-navigation::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .gd-content::-webkit-scrollbar-thumb,
+  .gd-navigation::-webkit-scrollbar-thumb {
+    background: var(--gr-theme-accent-border);
+    border-radius: 9px;
+  }
+
+  /* =======================================================
+     EXECUTIVE OVERVIEW
+     ======================================================= */
+
+  .gd-overview {
+    display: grid;
+    align-content: start;
+    gap: 24px;
+
+    min-width: 0;
+
+    width: 100%;
+    max-width: 1700px;
+
+    margin: 0 auto;
+  }
+
+  .gd-overview-intro {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+
+    min-width: 0;
+  }
+
+  .gd-overview-intro > div:first-child {
+    min-width: 0;
+  }
+
+  .gd-overview-intro h2 {
+    margin: 7px 0;
+
+    color: var(--gr-theme-text);
+
+    font-size: clamp(25px, 2vw, 32px);
+    line-height: 1.2;
+    font-weight: 500;
+
+    overflow-wrap: anywhere;
+  }
+
+  .gd-overview-intro .gd-muted {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .gd-inline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+
+    flex-shrink: 0;
+  }
+
+  .gd-section {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+
+    min-width: 0;
+  }
+
+  .gd-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .gd-section-heading h3 {
+    margin: 0;
+
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .gd-section-heading .gd-muted {
+    font-size: 11px;
+  }
+
+  .gd-metric-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .gd-section[aria-label="Executive financial summary"]
+    .gd-metric-grid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+
+  .gd-metric {
+    display: grid;
+    align-content: start;
+    gap: 13px;
+
+    min-width: 0;
+    min-height: 122px;
+
+    padding: 15px;
+
+    border: 1px solid var(--gr-theme-border);
+    border-radius: 9px;
+
+    background: var(--gr-theme-surface);
+  }
+
+  .gd-metric-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 9px;
+
+    color: var(--gr-theme-muted);
+
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .gd-metric-heading svg {
+    flex-shrink: 0;
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-metric-value {
+    color: var(--gr-theme-text);
+
+    font-size: clamp(21px, 1.8vw, 29px);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .gd-metric small {
+    font-size: 10px;
+    line-height: 1.6;
+  }
+
+  .gd-section-note {
+    margin: 0;
+
+    color: var(--gr-theme-muted);
+
+    font-size: 11px;
+    line-height: 1.7;
+  }
+
+  /* =======================================================
+     COMPACT QUICK OPERATIONS
+     ======================================================= */
+
+  .gd-quick-grid {
+    display: grid;
+
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+
+    gap: 10px;
+  }
+
+  button.gd-quick-action {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+
+    gap: 12px;
+
+    min-width: 0;
+    min-height: 77px;
+
+    padding: 13px;
+
+    text-align: left;
+
+    border: 1px solid var(--gr-theme-border);
+    border-radius: 8px;
+
+    background: var(--gr-theme-surface);
+  }
+
+  button.gd-quick-action:hover:not(:disabled) {
+    background: var(--gr-theme-surface-alt);
+    border-color: var(--gr-theme-accent-border);
+  }
+
+  .gd-quick-icon {
+    display: grid;
+    place-items: center;
+
+    width: 35px;
+    height: 35px;
+
+    flex-shrink: 0;
+
+    border-radius: 7px;
+
+    background: var(--gr-theme-accent-soft);
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-quick-label {
+    display: grid;
+    gap: 5px;
+
+    flex: 1;
+
+    min-width: 0;
+  }
+
+  .gd-quick-label strong {
+    color: var(--gr-theme-text);
+    font-size: 12px;
+    font-weight: 600;
+
+    overflow-wrap: anywhere;
+  }
+
+  .gd-quick-label small {
+    color: var(--gr-theme-muted);
+    font-size: 10px;
+    line-height: 1.5;
+
+    overflow-wrap: anywhere;
+  }
+
+  .gd-quick-action > svg {
+    flex-shrink: 0;
+    color: var(--gr-theme-muted);
+  }
+
+  .gd-data-status {
+    margin: 0;
+    padding-top: 5px;
+
+    color: var(--gr-theme-muted);
+
+    font-size: 10px;
+    line-height: 1.6;
+  }
+
+  /* =======================================================
+     EXISTING WEB MODULE ACCESS
+     ======================================================= */
+
+  .gd-module-detail {
+    display: grid;
+    justify-items: start;
+    align-content: start;
+    gap: 16px;
+
+    max-width: 680px;
+
+    padding: 25px;
+
+    border: 1px solid var(--gr-theme-border);
+    border-radius: 10px;
+
+    background: var(--gr-theme-surface);
+  }
+
+  .gd-module-icon {
+    display: grid;
+    place-items: center;
+
+    width: 52px;
+    height: 52px;
+
+    border-radius: 10px;
+
+    background: var(--gr-theme-accent-soft);
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-module-detail h2 {
+    margin: 0;
+
+    font-size: 26px;
+    color: var(--gr-theme-text);
+  }
+
+  .gd-module-detail p {
+    margin: 0;
+
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  /* =======================================================
+     AMARA GUIDED OPERATIONAL HELP
+     ======================================================= */
+
+  .gd-assistant {
+    max-width: 1000px;
+    gap: 15px;
+  }
+
+  .gd-assistant .gd-overview-intro {
+    padding-bottom: 14px;
+  }
+
+  .gd-assistant .gd-overview-intro > svg {
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-help-topic {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+
+    padding: 20px;
+
+    border: 1px solid var(--gr-theme-border);
+    border-radius: 9px;
+
+    background: var(--gr-theme-surface);
+  }
+
+  .gd-help-topic h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .gd-help-topic p {
+    margin: 0;
+
+    color: var(--gr-theme-muted);
+    font-size: 13px;
+    line-height: 1.75;
+  }
+
+  /* =======================================================
+     SYSTEM NOTICES AND STATUS BAR
+     ======================================================= */
+
+  .gd-alert {
+    margin: 0 0 12px;
+    padding: 10px 13px;
+
+    border: 1px solid var(--gr-theme-danger-border);
+    border-radius: 7px;
+
+    background: var(--gr-theme-danger-bg);
+    color: var(--gr-theme-danger);
+
+    font-size: 12px;
+    line-height: 1.6;
+
+    overflow-wrap: anywhere;
+  }
+
+  .gd-permission-notice {
+    margin: 0 0 14px;
+    padding: 9px 12px;
+
+    border: 1px solid var(--gr-theme-border);
+    border-radius: 6px;
+
+    background: var(--gr-theme-surface);
+    color: var(--gr-theme-muted);
+
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .gd-statusbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+
+    min-width: 0;
+
+    padding: 0 14px;
+
+    border-top: 1px solid var(--gr-theme-border);
+
+    background: var(--gr-theme-surface);
+    color: var(--gr-theme-muted);
+
+    font-size: 10px;
+  }
+
+  .gd-statusbar > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    min-width: 0;
+  }
+
+  .gd-statusbar svg {
+    color: var(--gr-theme-gold);
+  }
+
+  /* =======================================================
+     FULL-WIDTH POS MODE
+
+     Preserve the existing register layout, transaction
+     controls, dialogs and independently scrolling panes.
+     ======================================================= */
+
+  .gd-pos-workspace {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .gd-pos-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    flex-shrink: 0;
+
+    min-width: 0;
+    min-height: 33px;
+
+    padding: 3px 12px;
+
+    border-bottom: 1px solid var(--gr-theme-border);
+
+    background: var(--gr-theme-sidebar);
+    color: var(--gr-theme-muted);
+
+    font-size: 11px;
+  }
+
+  .gd-pos-toolbar button {
+    min-height: 26px;
+    padding-block: 3px;
+
+    font-size: 11px;
+  }
+
+  .gd-pos-identity {
+    color: var(--gr-theme-gold);
+  }
+
+  .gd-register-container {
+    flex: 1;
+
+    min-height: 0;
+    min-width: 0;
+
+    overflow: hidden;
+  }
+
+  .gd-register-container > .register {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .gd-pos-workspace > .gd-alert {
+    flex-shrink: 0;
+    margin: 5px 10px;
+  }
+
+  .gd-register-container .products-area,
+  .gd-register-container .basket {
+    scrollbar-width: thin;
+    scrollbar-color:
+      var(--gr-theme-control-border)
+      transparent;
+  }
+
+  /* =======================================================
+     LOADING INDICATOR
+     ======================================================= */
+
+  .gd-spinning {
+    animation: gd-spin 1s linear infinite;
+  }
+
+  @keyframes gd-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+/* =========================================================
+   SMALLER DESKTOP WINDOW SIZES
+   ========================================================= */
+
+@media screen and (max-width: 1240px) {
+  .gd-content {
+    padding: 18px;
+  }
+
+  .gd-quick-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+
+  .gd-metric-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+
+  .gd-overview {
+    gap: 20px;
+  }
+}
+
+@media screen and (max-width: 1000px) {
+  .gd-workspace {
+    grid-template-columns:
+      190px
+      minmax(0, 1fr);
+  }
+
+  .gd-workspace--collapsed {
+    grid-template-columns:
+      56px
+      minmax(0, 1fr);
+  }
+
+  .gd-topbar {
+    padding-inline: 13px;
+    gap: 12px;
+  }
+
+  .gd-topbar-actions {
+    gap: 7px;
+  }
+
+  .gd-employee > div {
+    max-width: 110px;
+  }
+
+  .gd-overview-intro {
+    flex-wrap: wrap;
+  }
+
+  .gd-inline-actions {
+    justify-content: flex-start;
+  }
+
+  .gd-metric-value {
+    font-size: 22px;
+  }
+
+  .gd-metric {
+    min-height: 115px;
+    padding: 12px;
+  }
+}
+
+@media screen and (max-width: 760px) {
+  .gd-workspace {
+    grid-template-columns:
+      175px
+      minmax(0, 1fr);
+  }
+
+  .gd-workspace--collapsed {
+    grid-template-columns:
+      48px
+      minmax(0, 1fr);
+  }
+
+  .gd-topbar-actions > button > span,
+  .gd-employee > div {
+    display: none;
+  }
+
+  .gd-content {
+    padding: 12px;
+  }
+
+  .gd-quick-grid,
+  .gd-metric-grid,
+  .gd-section[aria-label="Executive financial summary"]
+    .gd-metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gd-section-heading {
+    flex-wrap: wrap;
+  }
+
+  .gd-statusbar > span:last-child {
+    display: none;
+  }
+
+  .gd-module-detail {
+    padding: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gd-workspace *,
+  .gd-pos-workspace * {
+    scroll-behavior: auto;
+    transition: none;
+    animation: none;
+  }
+}

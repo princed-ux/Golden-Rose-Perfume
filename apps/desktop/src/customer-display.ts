@@ -156,6 +156,8 @@ export async function openCustomerDisplay(channelId: string) {
       width: 1100,
       height: 760,
       incognito: true,
+      theme: "light",
+      backgroundColor: "#f7f4ef",
       ...(position ? { x: position.x, y: position.y, fullscreen: true } : {}),
     });
     await new Promise<void>((resolve, reject) => {

@@ -1,13 +1,37 @@
-@import "../../../src/styles/theme.css";
 :root {
-  color-scheme: dark;
+  color-scheme: only light;
+  --gr-theme-bg: #f7f4ef;
+  --gr-theme-surface: #ffffff;
+  --gr-theme-surface-alt: #f1ebe1;
+  --gr-theme-input: #fffdfa;
+  --gr-theme-sidebar: #fcfaf6;
+  --gr-theme-text: #30261e;
+  --gr-theme-muted: #675949;
+  --gr-theme-border: #e1d6c6;
+  --gr-theme-control-border: #95826a;
+  --gr-theme-gold: #795321;
+  --gr-theme-accent-soft: #f5e7cd;
+  --gr-theme-accent-border: #c4a573;
+  --gr-theme-button: #dfc293;
+  --gr-theme-button-hover: #d4b37d;
+  --gr-theme-on-gold: #2b2016;
+  --gr-theme-danger: #952b40;
+  --gr-theme-danger-bg: #fce8ea;
+  --gr-theme-danger-border: #d3a0a6;
+  --gr-theme-success: #245c3e;
+  --gr-theme-success-bg: #e7f1e6;
+  --gr-theme-success-border: #a0bea7;
+  --gr-theme-info: #36546e;
+  --gr-theme-info-bg: #e8f0f5;
+  --gr-theme-info-border: #9eb5c8;
+  --gr-theme-scrim: rgb(48 38 30 / 36%);
+  --gr-theme-shadow: 0 16px 48px rgb(48 38 30 / 14%);
+
   font-family: Inter, "Segoe UI", Arial, sans-serif;
   color: var(--gr-theme-text);
-  background: var(--gr-theme-surface-alt);
+  background: var(--gr-theme-bg);
   font-synthesis: none;
   font-size: 14px;
-  --burgundy: var(--gr-theme-strong);
-  --deep: var(--gr-theme-strong);
   --gold: var(--gr-theme-gold);
   --border: var(--gr-theme-border);
   --muted: var(--gr-theme-muted);
@@ -57,13 +81,13 @@ select:focus-visible {
   outline-offset: 3px;
 }
 button.primary {
-  background: var(--burgundy);
-  color: var(--gr-theme-on-strong);
-  border-color: var(--gr-theme-text);
+  background: var(--gr-theme-button);
+  color: var(--gr-theme-on-gold);
+  border-color: var(--gr-theme-accent-border);
   padding: 13px 20px;
 }
 button.primary:hover:not(:disabled) {
-  background: var(--gr-theme-strong-hover);
+  background: var(--gr-theme-button-hover);
 }
 input,
 select {
@@ -233,10 +257,10 @@ dt {
 }
 .login-brand {
   background:
-    radial-gradient(ellipse at 80% 10%, #72364855, transparent 65%),
-    linear-gradient(140deg, var(--gr-theme-strong), var(--gr-theme-strong));
+    radial-gradient(ellipse at 80% 10%, var(--gr-theme-accent-soft), transparent 65%),
+    var(--gr-theme-bg);
   padding: 60px 65px 30px;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-text);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -250,17 +274,17 @@ dt {
   font-size: clamp(42px, 4vw, 66px);
   line-height: 1.12;
   margin-bottom: 25px;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-gold);
 }
 .login-brand p {
   max-width: 330px;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-gold);
   font-size: 16px;
 }
 .brand-caption {
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: var(--gr-theme-on-strong);
+  color: var(--gr-theme-muted);
 }
 .login-form {
   display: grid;
@@ -327,8 +351,8 @@ dt {
   grid-template-columns: minmax(0, 1fr);
 }
 .module-sidebar {
-  background: linear-gradient(170deg, var(--gr-theme-strong), var(--gr-theme-strong));
-  color: var(--gr-theme-media-accent);
+  background: var(--gr-theme-sidebar);
+  color: var(--gr-theme-text);
   padding: 24px 12px;
   position: sticky;
   top: 0;
@@ -356,7 +380,7 @@ dt {
   text-align: left;
   background: transparent;
   border-color: transparent;
-  color: var(--gr-theme-on-strong);
+  color: var(--gr-theme-muted);
   font-weight: 400;
   font-size: 12px;
   padding: 10px;
@@ -365,11 +389,11 @@ dt {
 .module-sidebar nav button.selected {
   background: linear-gradient(100deg, var(--gr-theme-button), var(--gr-theme-button-hover));
   color: var(--gr-theme-on-gold);
-  box-shadow: 0 4px 14px #10050c44;
+  box-shadow: 0 2px 8px rgb(48 38 30 / 12%);
   font-weight: 600;
 }
 .module-sidebar nav button:hover:not(.selected) {
-  background: #fff1;
+  background: var(--gr-theme-surface-alt);
 }
 .nav-dot {
   width: 6px;
@@ -380,7 +404,7 @@ dt {
 }
 .module-sidebar > small {
   padding: 25px 10px 0;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-gold);
 }
 .app-content {
   min-width: 0;
@@ -418,16 +442,16 @@ dt {
   margin: 30px 35px;
   padding: 35px;
   border-radius: 15px;
-  background: linear-gradient(110deg, var(--gr-theme-strong), var(--gr-theme-strong));
-  color: var(--gr-theme-on-strong);
+  background: linear-gradient(110deg, var(--gr-theme-surface), var(--gr-theme-accent-soft));
+  color: var(--gr-theme-text);
 }
 .workspace-welcome h2 {
   font-size: 37px;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-gold);
 }
 .workspace-welcome p {
   max-width: 540px;
-  color: var(--gr-theme-on-strong);
+  color: var(--gr-theme-muted);
 }
 .workspace-welcome button.primary {
   background: var(--gr-theme-button);
@@ -499,7 +523,7 @@ dt {
   height: 39px;
   object-fit: contain;
   border-radius: 7px;
-  background: var(--gr-theme-strong);
+  background: var(--gr-theme-surface-alt);
 }
 .register-brand strong {
   font:
@@ -666,9 +690,9 @@ dt {
   background: var(--gr-theme-surface);
 }
 .view-toggle button[aria-pressed="true"] {
-  background: var(--burgundy);
-  color: var(--gr-theme-on-strong);
-  border-color: var(--gr-theme-text);
+  background: var(--gr-theme-accent-soft);
+  color: var(--gr-theme-gold);
+  border-color: var(--gr-theme-accent-border);
 }
 .catalogue-status {
   display: flex;
@@ -1040,7 +1064,7 @@ dt {
   text-align: center;
   padding: 22px;
   gap: 10px;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-gold);
 }
 .empty-state h2,
 .empty-state h3 {
@@ -1051,7 +1075,7 @@ dt {
   font-weight: 400;
 }
 .empty-state p {
-  color: var(--gr-theme-on-strong);
+  color: var(--gr-theme-muted);
   font-size: 11px;
   max-width: 290px;
   margin: 0;
@@ -1066,7 +1090,7 @@ dt {
   background: var(--gr-theme-surface);
   color: var(--gr-theme-text);
   padding: 23px 25px;
-  box-shadow: 0 24px 100px #210d2160;
+  box-shadow: var(--gr-theme-shadow);
 }
 .modal::backdrop {
   background: var(--gr-theme-scrim);
@@ -1319,8 +1343,8 @@ dt {
   align-items: center;
   gap: 22px;
   padding: 25px 5vw;
-  background: linear-gradient(110deg, var(--gr-theme-strong), var(--gr-theme-strong));
-  color: var(--gr-theme-media-accent);
+  background: linear-gradient(110deg, var(--gr-theme-surface), var(--gr-theme-accent-soft));
+  color: var(--gr-theme-text);
   flex: none;
 }
 .customer-display > header img {
@@ -1337,7 +1361,7 @@ dt {
   margin: 0;
   font-size: 13px;
   letter-spacing: 0.12em;
-  color: var(--gr-theme-media-accent);
+  color: var(--gr-theme-gold);
 }
 .customer-display > footer {
   flex: none;
@@ -1771,9 +1795,6 @@ dt {
   }
 }
 @media print {
-  :root {
-    color-scheme: light;
-  }
   body {
     background: #fff;
   }

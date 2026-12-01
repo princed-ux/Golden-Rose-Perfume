@@ -1,0 +1,293 @@
+/* =========================================================
+   GOLDEN ROSE PERFUME
+   DESKTOP WORKSPACE ALIGNMENT
+   ========================================================= */
+
+.gd-workspace {
+  --gd-control-height: 40px;
+  --gd-control-gap: 10px;
+}
+
+/* PAGE AND SECTION HEADINGS */
+
+.gd-content .gs-heading,
+.gd-content .gs-section-heading,
+.gd-content .gd-section-heading,
+.gd-content .gd-overview-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.gd-content .gs-heading > div:first-child,
+.gd-content .gd-overview-intro > div:first-child {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.gd-content .gs-heading h2,
+.gd-content .gs-section-heading h3,
+.gd-content .gd-section-heading h3 {
+  margin: 0;
+}
+
+.gd-content .gs-heading p,
+.gd-content .gs-section-heading p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+/* ACTION BUTTON GROUPS */
+
+.gd-content .gs-actions,
+.gd-content .gd-inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--gd-control-gap);
+  min-width: 0;
+}
+
+.gd-content .gs-actions > *,
+.gd-content .gd-inline-actions > * {
+  margin-block: 0;
+}
+
+/* CONSISTENT BUTTON DIMENSIONS */
+
+.gd-content .gd-primary,
+.gd-content .gd-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  box-sizing: border-box;
+
+  min-height: var(--gd-control-height);
+
+  padding: 9px 14px;
+
+  line-height: 1.25;
+  font-size: 13px;
+  font-weight: 600;
+
+  vertical-align: middle;
+  text-align: center;
+
+  flex-shrink: 0;
+}
+
+.gd-content .gd-primary svg,
+.gd-content .gd-secondary svg {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+/* SEARCH AND FILTER TOOLBARS */
+
+.gd-content .gs-search {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--gd-control-gap);
+}
+
+.gd-content .gs-search > * {
+  margin-block: 0;
+}
+
+.gd-content .gs-search-input {
+  min-width: 180px;
+  flex: 1 1 240px;
+  box-sizing: border-box;
+}
+
+.gd-content .gs-search-input input {
+  width: 100%;
+  min-height: var(--gd-control-height);
+  box-sizing: border-box;
+}
+
+.gd-content .gs-search > select {
+  flex: 0 1 auto;
+  min-width: 130px;
+  max-width: 100%;
+}
+
+.gd-content .gs-search > label {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 130px;
+  margin: 0;
+}
+
+.gd-content .gs-search input:not([type="checkbox"]),
+.gd-content .gs-search select {
+  min-height: var(--gd-control-height);
+  box-sizing: border-box;
+  margin-block: 0;
+}
+
+/* FORM FIELD ALIGNMENT */
+
+.gd-content .gs-form-grid {
+  align-items: start;
+}
+
+.gd-content .gs-form-grid > label {
+  min-width: 0;
+  margin: 0;
+}
+
+.gd-content .gs-form-grid input:not([type="checkbox"]):not([type="radio"]),
+.gd-content .gs-form-grid select {
+  width: 100%;
+  min-height: var(--gd-control-height);
+  box-sizing: border-box;
+}
+
+.gd-content .gs-form-grid textarea {
+  width: 100%;
+  min-height: 88px;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.gd-content .gs-form-grid input[type="checkbox"],
+.gd-content .gs-form-grid input[type="radio"] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.gd-content fieldset {
+  min-width: 0;
+}
+
+/* TABLE ROWS AND ACTIONS */
+
+.gd-content .gs-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.gd-content .gs-table th,
+.gd-content .gs-table td {
+  vertical-align: middle;
+}
+
+.gd-content .gs-table td .gs-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gd-content .gs-table td .gd-primary,
+.gd-content .gs-table td .gd-secondary {
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.gd-content .gs-table td small {
+  line-height: 1.45;
+}
+
+/* PAGINATION */
+
+.gd-content .gs-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+}
+
+.gd-content .gs-pagination > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gd-control-height);
+}
+
+/* DASHBOARD CARDS */
+
+.gd-content .gs-metric-grid,
+.gd-content .gd-metric-grid {
+  align-items: stretch;
+}
+
+.gd-content .gs-metric,
+.gd-content .gd-metric {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.gd-content .gd-quick-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.gd-content .gd-quick-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.gd-content .gd-quick-action > svg {
+  flex-shrink: 0;
+}
+
+/* KEYBOARD ACCESSIBILITY */
+
+.gd-content .gd-primary:focus-visible,
+.gd-content .gd-secondary:focus-visible {
+  outline: 2px solid #987444;
+  outline-offset: 3px;
+}
+
+.gd-content button:disabled {
+  cursor: not-allowed;
+}
+
+/* SMALLER DESKTOP WINDOW SIZES */
+
+@media (max-width: 1000px) {
+  .gd-content .gs-heading,
+  .gd-content .gd-overview-intro {
+    align-items: flex-start;
+  }
+
+  .gd-content .gs-search-input {
+    flex-basis: 100%;
+  }
+
+  .gd-content .gs-search > label {
+    flex: 1 1 150px;
+  }
+
+  .gd-content .gs-search > select {
+    flex: 1 1 150px;
+  }
+}
+
+/* REDUCED MOTION */
+
+@media (prefers-reduced-motion: reduce) {
+  .gd-content .gd-primary,
+  .gd-content .gd-secondary {
+    transition: none;
+  }
+}

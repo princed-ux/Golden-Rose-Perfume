@@ -17,7 +17,7 @@
   background: var(--gr-theme-surface);
   color: var(--gr-theme-text);
   border: 1px solid var(--gr-theme-border);
-  box-shadow: 0 28px 90px rgba(23, 12, 18, .2);
+  box-shadow: var(--gr-theme-shadow);
   font-family: Inter, system-ui, sans-serif;
 }
 
@@ -247,9 +247,13 @@
 }
 
 .gr-pay-submit {
-  background: var(--gr-theme-strong);
-  color: var(--gr-theme-on-strong);
-  border: 1px solid var(--gr-theme-border);
+  background: var(--gr-theme-button);
+  color: var(--gr-theme-on-gold);
+  border: 1px solid var(--gr-theme-accent-border);
+}
+
+.gr-pay-submit:hover:not(:disabled) {
+  background: var(--gr-theme-button-hover);
 }
 
 .gr-pay-error {

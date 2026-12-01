@@ -34,7 +34,6 @@ import {
 
 import {
   addProduct,
-  calculate,
   emptyDraft,
   emptyRegister,
   exactMatches,
@@ -86,6 +85,8 @@ import {
   displayPublisher,
   openCustomerDisplay,
 } from "./customer-display";
+
+import { CalculatorDialog } from "./CalculatorDialog";
 
 type Overlay =
   | "confirm"
@@ -154,8 +155,6 @@ export function Register({
     useState(false);
 
   const [cash, setCash] = useState("");
-  const [expression, setExpression] = useState("");
-  const [answer, setAnswer] = useState("");
 
   const searchInput = useRef<HTMLInputElement>(null);
   const requestSeq = useRef(0);
@@ -2179,55 +2178,14 @@ export function Register({
       )}
 
 
-      {/* ===================================================
+            {/* ===================================================
           CALCULATOR
           =================================================== */}
 
       {overlay === "calculator" && (
-        <Modal
-          title="Calculator"
+        <CalculatorDialog
           close={() => setOverlay(null)}
-        >
-          <form
-            onSubmit={event => {
-              event.preventDefault();
-
-              try {
-                setAnswer(
-                  String(calculate(expression)),
-                );
-              } catch (issue) {
-                setAnswer(
-                  issue instanceof Error
-                    ? issue.message
-                    : "Invalid calculation",
-                );
-              }
-            }}
-          >
-            <label>
-              Calculation
-
-              <input
-                autoFocus
-                aria-label="Calculation"
-                value={expression}
-                onChange={event =>
-                  setExpression(event.target.value)
-                }
-                placeholder="Quantity × unit price, e.g. 3 × 12500"
-              />
-            </label>
-
-            <button className="primary">
-              Calculate
-            </button>
-
-            <output className="calculator-result">
-              {answer || "—"}
-            </output>
-          </form>
-        </Modal>
+        />
       )}
 
 
