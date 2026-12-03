@@ -389,13 +389,8 @@ async function ownerRpc(
 }
 
 /* =========================================================
-   TRUSTED WEB SERVER ADMINISTRATION
-
-   Only the authenticated employee's access token is
-   transmitted. Administrator keys never enter the
-   desktop configuration or application bundle.
+   TRUSTED SUPABASE STAFF SERVICES
    ========================================================= */
-
 async function serverRequest(
   api: DesktopApi,
   staff: StaffIdentity,
@@ -403,73 +398,7 @@ async function serverRequest(
   payload: Payload = {},
 ): Promise<unknown> {
   await verifyOwner(api, staff);
-
-  const {
-    data: { session },
-    error,
-  } = await api.auth.auth.getSession();
-
-  if (
-    error ||
-    !session?.access_token
-  ) {
-    throw new ApiError(
-      "Sign in again before continuing.",
-      401,
-    );
-  }
-
-  const endpoint = new URL(
-    "/api/staff/desktop-admin",
-    api.config.workspaceUrl,
-  );
-
-  const response = await fetch(endpoint.href, {
-    method: "POST",
-
-    headers: {
-      Authorization:
-        "Bearer " + session.access_token,
-
-      "Content-Type":
-        "application/json",
-
-      Accept:
-        "application/json",
-    },
-
-    body: JSON.stringify({
-      action,
-      payload,
-    }),
-
-    credentials: "omit",
-    cache: "no-store",
-    redirect: "error",
-
-    signal: AbortSignal.timeout(60000),
-  });
-
-  const result: unknown =
-    await response.json().catch(() => null);
-
-  if (
-    !response.ok ||
-    !record(result) ||
-    result.ok !== true
-  ) {
-    throw new ApiError(
-      record(result) &&
-      typeof result.error === "string"
-        ? result.error.slice(0, 600)
-        : response.status === 404
-          ? "The desktop administration endpoint is not installed on the configured web server."
-          : "The web administration service could not confirm this operation.",
-      response.status,
-    );
-  }
-
-  return result.data;
+  return api.staffService(action, payload);
 }
 
 export async function saveAdminSetting(

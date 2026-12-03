@@ -203,6 +203,42 @@ export class DesktopApi {
     return data as T;
   }
 
+  async staffService(action: string, payload: Record<string, unknown> = {}): Promise<unknown> {
+    const { data: { session }, error } = await this.auth.auth.getSession();
+    if (error || !session?.access_token) throw new ApiError("Sign in again before continuing.", 401);
+    const endpoint = new URL("/functions/v1/staff-services", this.config.url);
+    let response: Response;
+    try {
+      response = await this.fetcher(endpoint, {
+        method: "POST",
+        headers: {
+          apikey: this.config.publishableKey,
+          authorization: "Bearer " + session.access_token,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify({ action, payload }),
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(action === "password.enroll" ? 30000 : 60000),
+      });
+    } catch {
+      throw new ApiError("Unable to reach the staff service or confirm the operation. Check your connection and reload the account or settings before retrying.");
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result || result.ok !== true || !Object.hasOwn(result, "data")) {
+      throw new ApiError(
+        typeof result?.error === "string" ? result.error.slice(0, 600)
+          : response.status === 404 ? "The Golden Rose staff service is not deployed."
+          : response.status === 401 ? "Sign in again."
+          : "The staff service could not confirm the operation.",
+        response.status,
+      );
+    }
+    return result.data;
+  }
+
   async verify(): Promise<Access> {
     const {
       data: { user },
@@ -448,62 +484,10 @@ export class DesktopApi {
     password: string,
     confirmation: string,
   ) {
-    const {
-      data: { session },
-    } = await this.auth.auth.getSession();
-
-    if (!session) {
-      throw new ApiError("Sign in again.", 401);
-    }
-
-    let response: Response;
-
-    try {
-      response = await this.fetcher(
-        new URL(
-          "/api/staff/password-enrollment",
-          this.config.workspaceUrl,
-        ),
-        {
-          method: "POST",
-
-          headers: {
-            authorization: "Bearer " + session.access_token,
-            "content-type": "application/json",
-          },
-
-          body: JSON.stringify({
-            currentPassword,
-            password,
-            confirmation,
-          }),
-
-          signal: AbortSignal.timeout(30_000),
-          redirect: "error",
-        },
-      );
-    } catch {
-      throw new ApiError(
-        "Password setup could not reach the Golden Rose web server. Check VITE_WORKSPACE_URL and the staff endpoint release.",
-      );
-    }
-
-    const data = await response.json().catch(
-      () => null,
-    );
-
-    if (!response.ok) {
-      throw new ApiError(
-        data?.error ||
-          "Password setup could not be completed.",
-        response.status,
-      );
-    }
-
-    await this.auth.auth.signOut({
-      scope: "local",
-    });
+    await this.staffService("password.enroll", { currentPassword, password, confirmation });
+    await this.auth.auth.signOut({ scope: "local" });
   }
+
 }
 
 export function createDesktopApi(

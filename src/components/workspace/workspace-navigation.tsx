@@ -1,3 +1,4 @@
+
 'use client';
 
 import {
@@ -17,6 +18,7 @@ import {
   PackageCheck,
   ReceiptText,
   ShieldCheck,
+  Smartphone,
   Truck,
   type LucideIcon,
 } from 'lucide-react';
@@ -32,7 +34,10 @@ import type {
 
 /* =========================================================
    GOLDEN ROSE — WORKSPACE NAVIGATION
-   ========================================================= */
+========================================================= */
+
+const MOBILE_APPEARANCE_ROUTE =
+  '/workspace/mobile-appearance';
 
 interface DelegatedNavigationItem {
   id: DelegatedModuleId;
@@ -41,36 +46,40 @@ interface DelegatedNavigationItem {
   icon: LucideIcon;
 }
 
-const delegatedItems: readonly DelegatedNavigationItem[] = [
-  {
-    id: 'wholesale',
-    label: 'Wholesale Sales',
-    href: '/workspace/wholesale',
-    icon: PackageCheck,
-  },
-  {
-    id: 'dispatch',
-    label: 'Dispatch Management',
-    href: '/workspace/dispatch',
-    icon: Truck,
-  },
-  {
-    id: 'invoices',
-    label: 'Invoices & Quotes',
-    href: '/workspace/invoices',
-    icon: ReceiptText,
-  },
-  {
-    id: 'permissions',
-    label: 'Staff Permissions',
-    href: '/workspace/permissions',
-    icon: ShieldCheck,
-  },
-];
+const delegatedItems:
+  readonly DelegatedNavigationItem[] = [
+    {
+      id: 'wholesale',
+      label: 'Wholesale Sales',
+      href: '/workspace/wholesale',
+      icon: PackageCheck,
+    },
+
+    {
+      id: 'dispatch',
+      label: 'Dispatch Management',
+      href: '/workspace/dispatch',
+      icon: Truck,
+    },
+
+    {
+      id: 'invoices',
+      label: 'Invoices & Quotes',
+      href: '/workspace/invoices',
+      icon: ReceiptText,
+    },
+
+    {
+      id: 'permissions',
+      label: 'Staff Permissions',
+      href: '/workspace/permissions',
+      icon: ShieldCheck,
+    },
+  ];
 
 /* =========================================================
-   VERIFIED SERVER NAVIGATION CONTEXT
-   ========================================================= */
+   VERIFIED NAVIGATION CONTEXT
+========================================================= */
 
 const DelegatedNavigationContext =
   createContext<
@@ -85,7 +94,9 @@ export function WorkspaceNavigationAccess({
   children: ReactNode;
 }) {
   return (
-    <DelegatedNavigationContext.Provider value={modules}>
+    <DelegatedNavigationContext.Provider
+      value={modules}
+    >
       {children}
     </DelegatedNavigationContext.Provider>
   );
@@ -93,7 +104,7 @@ export function WorkspaceNavigationAccess({
 
 /* =========================================================
    WORKSPACE BRANDING
-   ========================================================= */
+========================================================= */
 
 export function WorkspaceBrand() {
   return (
@@ -120,7 +131,7 @@ export function WorkspaceBrand() {
 
 /* =========================================================
    ROUTE MATCHING
-   ========================================================= */
+========================================================= */
 
 function matchesRoute(
   pathname: string | null,
@@ -137,7 +148,7 @@ function matchesRoute(
 
 /* =========================================================
    NAVIGATION BUTTON
-   ========================================================= */
+========================================================= */
 
 function NavigationButton({
   label,
@@ -155,7 +166,11 @@ function NavigationButton({
       type="button"
       title={label}
       aria-label={label}
-      aria-current={active ? 'page' : undefined}
+
+      aria-current={
+        active ? 'page' : undefined
+      }
+
       onClick={navigate}
     >
       <Icon
@@ -171,7 +186,7 @@ function NavigationButton({
 
 /* =========================================================
    WORKSPACE NAVIGATION
-   ========================================================= */
+========================================================= */
 
 export function WorkspaceNavigation({
   label,
@@ -191,37 +206,53 @@ export function WorkspaceNavigation({
     DelegatedNavigationContext,
   );
 
-  /*
-   * The preview workspace has no authenticated
-   * permission context. Preserve its role preview.
-   */
-
-  const livePermissions = delegated !== null;
+  const livePermissions =
+    delegated !== null;
 
   const authorized = new Set(
     delegated ?? [],
   );
 
   /*
-   * Invoice permissions may override the original
-   * role in either direction.
+   * In the verified workspace delegation system,
+   * permission administration is exclusively
+   * assigned to owners.
+   *
+   * This controls navigation visibility only.
+   * The appearance page and database independently
+   * verify owner authorization.
    */
 
-  const visibleModules = modules.filter(item => {
-    if (
-      livePermissions &&
-      item.id === 'invoices'
-    ) {
-      return authorized.has('invoices');
-    }
+  const canManageMobileAppearance =
+    livePermissions &&
+    authorized.has('permissions');
 
-    return true;
-  });
+  const visibleModules =
+    modules.filter(item => {
+      if (
+        livePermissions &&
+        item.id === 'invoices'
+      ) {
+        return authorized.has('invoices');
+      }
+
+      return true;
+    });
+
+  const isAppearanceRoute =
+    matchesRoute(
+      pathname,
+      MOBILE_APPEARANCE_ROUTE,
+    );
 
   const isDelegatedRoute =
     livePermissions &&
-    delegatedItems.some(item =>
-      matchesRoute(pathname, item.href),
+    (
+      isAppearanceRoute ||
+
+      delegatedItems.some(item =>
+        matchesRoute(pathname, item.href),
+      )
     );
 
   function renderDelegated(
@@ -240,7 +271,14 @@ export function WorkspaceNavigation({
         key={item.id}
         label={item.label}
         icon={item.icon}
-        active={matchesRoute(pathname, item.href)}
+
+        active={
+          matchesRoute(
+            pathname,
+            item.href,
+          )
+        }
+
         navigate={() => {
           if (authorized.has(id)) {
             router.push(item.href);
@@ -250,17 +288,48 @@ export function WorkspaceNavigation({
     );
   }
 
-  const hasOrders = visibleModules.some(
-    item => item.id === 'orders',
-  );
+  function renderMobileAppearance() {
+    if (!canManageMobileAppearance) {
+      return null;
+    }
 
-  const hasInvoices = visibleModules.some(
-    item => item.id === 'invoices',
-  );
+    return (
+      <NavigationButton
+        key="mobile-appearance"
+        label="Mobile Appearance"
+        icon={Smartphone}
+        active={isAppearanceRoute}
 
-  const hasStaff = visibleModules.some(
-    item => item.id === 'staff',
-  );
+        navigate={() => {
+          if (canManageMobileAppearance) {
+            router.push(
+              MOBILE_APPEARANCE_ROUTE,
+            );
+          }
+        }}
+      />
+    );
+  }
+
+  const hasOrders =
+    visibleModules.some(
+      item => item.id === 'orders',
+    );
+
+  const hasInvoices =
+    visibleModules.some(
+      item => item.id === 'invoices',
+    );
+
+  const hasStaff =
+    visibleModules.some(
+      item => item.id === 'staff',
+    );
+
+  const hasSettings =
+    visibleModules.some(
+      item => item.id === 'settings',
+    );
 
   return (
     <nav
@@ -268,16 +337,13 @@ export function WorkspaceNavigation({
       aria-label={label}
     >
       {visibleModules.flatMap(item => {
-        /*
-         * Invoice navigation must use the verified
-         * permission rather than the old role guard.
-         */
-
         if (
           livePermissions &&
           item.id === 'invoices'
         ) {
-          return [renderDelegated('invoices')];
+          return [
+            renderDelegated('invoices'),
+          ];
         }
 
         const entries = [
@@ -285,19 +351,26 @@ export function WorkspaceNavigation({
             key={item.id}
             label={item.label}
             icon={item.icon}
+
             active={
               !isDelegatedRoute &&
               active === item.id
             }
-            navigate={() => onNavigate(item.id)}
+
+            navigate={() =>
+              onNavigate(item.id)
+            }
           />,
         ];
 
         if (item.id === 'orders') {
           return [
             ...entries,
+
             renderDelegated('wholesale'),
+
             renderDelegated('dispatch'),
+
             !hasInvoices
               ? renderDelegated('invoices')
               : null,
@@ -307,21 +380,26 @@ export function WorkspaceNavigation({
         if (item.id === 'staff') {
           return [
             ...entries,
+
             renderDelegated('permissions'),
+          ];
+        }
+
+        if (item.id === 'settings') {
+          return [
+            ...entries,
+
+            renderMobileAppearance(),
           ];
         }
 
         return entries;
       })}
 
-      {/*
-       * Employees without Sales & Orders may still
-       * receive wholesale, dispatch or invoice access.
-       */}
-
       {!hasOrders && (
         <>
           {renderDelegated('wholesale')}
+
           {renderDelegated('dispatch')}
 
           {!hasInvoices &&
@@ -331,6 +409,9 @@ export function WorkspaceNavigation({
 
       {!hasStaff &&
         renderDelegated('permissions')}
+
+      {!hasSettings &&
+        renderMobileAppearance()}
     </nav>
   );
 }

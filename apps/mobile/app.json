@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Golden Rose Perfume",
+    "slug": "golden-rose-customer",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/brand/app-icon.png",
+    "scheme": "goldenrosecustomer",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.goldenroseperfume.customer",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.goldenroseperfume.customer",
+      "adaptiveIcon": {
+        "backgroundColor": "#090705",
+        "foregroundImage": "./assets/brand/app-icon.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/brand/app-icon.png"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "asyncRoutes": {
+            "web": false
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF8F4",
+          "image": "./assets/brand/logo.png",
+          "imageWidth": 76
+        }
+      ],
+      "expo-image",
+      "expo-secure-store",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

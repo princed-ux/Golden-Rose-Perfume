@@ -37,7 +37,7 @@ import {
   UUID,
 } from '@/src/lib/golden-rose/contracts';
 
-export const runtime = 'nodejs';
+
 
 type Payload = Record<string, unknown>;
 
