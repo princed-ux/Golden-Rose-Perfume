@@ -40,8 +40,8 @@ function billingFixture({role='owner',reason,error=null,data=doc()}={}){
  const calls=[],refresh=[];
  const api=source('app/workspace/invoices/billing-actions.ts',{
  'next/cache':{revalidatePath:path=>refresh.push(path)},
- '@/src/domain/permissions':{canViewModule:(r)=>['owner','manager','accountant'].includes(r)},
- '@/src/lib/golden-rose/staff':{getStaffAccess:async()=>reason?{reason}:{role}},
+ '@/src/lib/golden-rose/staff':{getStaffAccess:async()=>reason?{reason}:{role,userId:'staff-fixture'}},
+ '../permissions/actions':{loadMyPermissions:async()=>({ok:true,data:{role,userId:'staff-fixture',invoiceAllowed:['owner','manager','accountant'].includes(role)}})},
  '@/src/lib/supabase/server':{createClient:async()=>({rpc:async(name,payload)=>{calls.push({name,payload});return {data,error};}})},
  });return {api,calls,refresh};
 }
@@ -68,10 +68,10 @@ test('missing billing migration is an actionable unavailable state',async()=>{
 });
 test('sales forwards store and normalizes printed receipt numbers; rejects corrupt financial rows',async()=>{
  const original=globalThis.fetch;let requested;
- const sale={status:'completed',currency:'NGN',subtotalMinor:1000,discountMinor:100,taxMinor:0,totalMinor:900,units:1,lineCount:1};
+ const sale={saleId:ids.doc,saleNumber:4,createdAt:'2026-11-20T10:00:00Z',locationId:ids.store,locationName:'Fixture store',cashierId:ids.customer,method:'cash',status:'completed',currency:'NGN',subtotalMinor:1000,discountMinor:100,taxMinor:0,totalMinor:900,units:1,lineCount:1};
  globalThis.fetch=async(url)=>{requested=new URL(url);return Response.json({ok:true,items:[sale],hasMore:false});};
  try {
- const api=source('app/workspace/orders/data.ts',{'server-only':{},'@/src/lib/supabase/config':{getSupabaseConfig:()=>({url:'https://fixture.invalid',publishableKey:'fixture'})}});
+ const api=source('app/workspace/orders/data.ts',{'server-only':{},'@/src/lib/supabase/config':{getSupabaseConfig:()=>({url:'https://fixture.invalid',publishableKey:'fixture'})},'@/src/lib/golden-rose/pos-payments':source('src/lib/golden-rose/pos-payments.ts',{})});
  const filters={search:'GR-0000004',locationId:ids.store,from:'',to:'',offset:0};
  assert.equal((await api.loadSalesPage('fixture',filters)).items.length,1);
  assert.equal(requested.searchParams.get('search'),'4');assert.equal(requested.searchParams.get('locationId'),ids.store);

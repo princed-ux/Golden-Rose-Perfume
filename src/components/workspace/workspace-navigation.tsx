@@ -36,7 +36,7 @@ import type {
    GOLDEN ROSE — WORKSPACE NAVIGATION
 ========================================================= */
 
-const MOBILE_APPEARANCE_ROUTE =
+export const MOBILE_APPEARANCE_ROUTE =
   '/workspace/mobile-appearance';
 
 interface DelegatedNavigationItem {

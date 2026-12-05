@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Platform, useColorScheme } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 
 import AsyncStorage from
@@ -24,7 +24,7 @@ export const colors = {
   espresso: '#2D251E',
   text: '#29231E',
   secondary: '#766C60',
-  muted: '#998E80',
+  muted: '#786C5F',
   border: '#E5DDD1',
   success: '#397452',
   danger: '#B54141',
@@ -87,6 +87,62 @@ export const palettes: Record<Season, Palette> = {
   },
 };
 
+const darkBase: Palette = {
+  background: '#15110E',
+  surface: '#211A16',
+  cream: '#302620',
+  champagne: '#4A392D',
+  gold: '#D5B681',
+  goldDark: '#E4C99B',
+  goldLight: '#EBD6B3',
+  black: '#100D0A',
+  espresso: '#614826',
+  text: '#F7EEE5',
+  secondary: '#D4C3B3',
+  muted: '#BBA898',
+  border: '#624E40',
+  success: '#A6D7B6',
+  danger: '#FFB4B4',
+  errorBackground: '#462629',
+  white: '#FFFFFF',
+};
+
+const darkPalettes: Record<Season, Palette> = {
+  classic: darkBase,
+  christmas: {
+    ...darkBase,
+    background: '#101A15',
+    surface: '#18251E',
+    cream: '#24372B',
+    champagne: '#424535',
+    gold: '#DFBE7D',
+    goldDark: '#F0D395',
+    goldLight: '#F5E0B2',
+    espresso: '#295441',
+    text: '#F2F2E7',
+    secondary: '#CBD8CC',
+    muted: '#AABCAE',
+    border: '#536B59',
+    errorBackground: '#44252D',
+  },
+  easter: {
+    ...darkBase,
+    background: '#191421',
+    surface: '#251D31',
+    cream: '#362944',
+    champagne: '#493657',
+    gold: '#D3AFE8',
+    goldDark: '#E5C9F4',
+    goldLight: '#F2DCFC',
+    espresso: '#61487C',
+    text: '#F7EEF8',
+    secondary: '#D8C7E0',
+    muted: '#BFA8CA',
+    border: '#675474',
+    errorBackground: '#452738',
+  },
+};
+
 /*
  * Decorative colors are separate from functional
  * colors such as success, error and WhatsApp.
@@ -135,6 +191,46 @@ export const decorations = {
   },
 };
 
+type Decorations = {
+  gradient: readonly [string, string, string];
+  accent: string;
+  secondary: string;
+  foliage: string;
+  tabBackground: string;
+  tabActive: string;
+  tabInactive: string;
+};
+
+const darkDecorations: Record<Season, Decorations> = {
+  classic: {
+    gradient: ['#15110E', '#15110E', '#15110E'],
+    accent: '#84663D',
+    secondary: '#A38356',
+    foliage: '#715936',
+    tabBackground: '#211A16',
+    tabActive: '#E4C99B',
+    tabInactive: '#D4C3B3',
+  },
+  christmas: {
+    gradient: ['#182820', '#191E17', '#281B1C'],
+    accent: '#B45365',
+    secondary: '#A68856',
+    foliage: '#56775F',
+    tabBackground: '#18251E',
+    tabActive: '#F0D395',
+    tabInactive: '#CBD8CC',
+  },
+  easter: {
+    gradient: ['#271D35', '#211A29', '#19251F'],
+    accent: '#9A73BB',
+    secondary: '#AD7999',
+    foliage: '#648371',
+    tabBackground: '#251D31',
+    tabActive: '#E5C9F4',
+    tabInactive: '#D8C7E0',
+  },
+};
+
 /*
  * Kept for compatibility with older components.
  * Do not expose seasonal labels to customers.
@@ -175,24 +271,46 @@ export function isSeason(
   );
 }
 
+export const displayModes = ['light', 'dark', 'system'] as const;
+export type DisplayMode = typeof displayModes[number];
+
+function isDisplayMode(value: unknown): value is DisplayMode {
+  return value === 'light' || value === 'dark' || value === 'system';
+}
+
+export const APPEARANCE_QUERY_KEY = ['customer-app-appearance'] as const;
+
+export function readAppearanceRow(value: unknown) {
+  if (!value || typeof value !== 'object' || !('theme' in value) || !isSeason(value.theme) ||
+      !('updated_at' in value) || typeof value.updated_at !== 'string') return null;
+  const updatedAt = Date.parse(value.updated_at);
+  return Number.isFinite(updatedAt) ? { theme: value.theme, updatedAt } : null;
+}
+
 type AppearanceState = {
+  updatedAt: number;
+  displayMode: DisplayMode;
+  setDisplayMode: (mode: DisplayMode) => void;
   theme: Season;
-  setTheme: (theme: Season) => void;
+  setTheme: (theme: Season, updatedAt: number) => void;
 };
 
 export const useAppearance =
   create<AppearanceState>()(
     persist(
-      set => ({
+      (set, get) => ({
         theme: 'classic',
+        updatedAt: 0,
+        displayMode: 'system',
+        setDisplayMode: mode => {
+          if (isDisplayMode(mode)) set({ displayMode: mode });
+        },
 
-        setTheme: theme => {
-          if (isSeason(theme)) {
-            set(state =>
-              state.theme === theme
-                ? state
-                : { theme },
-            );
+        setTheme: (theme, updatedAt) => {
+          const state = get();
+          if (isSeason(theme) && updatedAt >= state.updatedAt &&
+              (theme !== state.theme || updatedAt !== state.updatedAt)) {
+            set({ theme, updatedAt });
           }
         },
       }),
@@ -208,6 +326,8 @@ export const useAppearance =
 
         partialize: state => ({
           theme: state.theme,
+          updatedAt: state.updatedAt,
+          displayMode: state.displayMode,
         }),
 
         merge: (persisted, current) => {
@@ -218,6 +338,9 @@ export const useAppearance =
 
           return {
             ...current,
+            updatedAt: isSeason(saved?.theme) && typeof saved.updatedAt === 'number' &&
+              Number.isFinite(saved.updatedAt) && saved.updatedAt > 0 ? saved.updatedAt : current.updatedAt,
+            displayMode: isDisplayMode(saved?.displayMode) ? saved.displayMode : current.displayMode,
             theme: isSeason(saved?.theme)
               ? saved.theme
               : current.theme,
@@ -229,7 +352,7 @@ export const useAppearance =
 
 export async function loadAppearance(
   signal?: AbortSignal,
-): Promise<Season> {
+) {
   const url =
     process.env.EXPO_PUBLIC_SUPABASE_URL;
 
@@ -262,7 +385,7 @@ export async function loadAppearance(
   try {
     const response = await fetch(
       `${url}/rest/v1/gr_customer_app_appearance` +
-      '?select=theme&id=eq.1',
+      '?select=theme,updated_at&id=eq.1',
 
       {
         method: 'GET',
@@ -285,17 +408,9 @@ export async function loadAppearance(
     const data: unknown =
       await response.json();
 
-    if (
-      !Array.isArray(data) ||
-      data.length !== 1 ||
-      !isSeason(data[0]?.theme)
-    ) {
-      throw new Error(
-        'Invalid appearance configuration.',
-      );
-    }
-
-    return data[0].theme;
+    const snapshot = Array.isArray(data) && data.length === 1 ? readAppearanceRow(data[0]) : null;
+    if (!snapshot) throw new Error('Invalid appearance configuration.');
+    return snapshot;
   } finally {
     clearTimeout(timeout);
 
@@ -312,7 +427,7 @@ export function useAppearanceSync() {
   );
 
   const query = useQuery({
-    queryKey: ['customer-app-appearance'],
+    queryKey: APPEARANCE_QUERY_KEY,
 
     queryFn: ({ signal }) =>
       loadAppearance(signal),
@@ -327,9 +442,7 @@ export function useAppearanceSync() {
   });
 
   useEffect(() => {
-    if (isSeason(query.data)) {
-      setTheme(query.data);
-    }
+    if (query.data) setTheme(query.data.theme, query.data.updatedAt);
   }, [query.data, setTheme]);
 
   const refetch = query.refetch;
@@ -351,20 +464,20 @@ export function useAppearanceSync() {
   }, [refetch]);
 }
 
-export function usePalette(): Palette {
-  const theme = useAppearance(
-    state => state.theme,
-  );
-
-  return palettes[theme];
+export function useDarkAppearance() {
+  const mode = useAppearance(state => state.displayMode);
+  const system = useColorScheme();
+  return mode === 'dark' || (mode === 'system' && system === 'dark');
 }
 
-export function useDecorations() {
-  const theme = useAppearance(
-    state => state.theme,
-  );
+export function usePalette(): Palette {
+  const season = useAppearance(state => state.theme);
+  return (useDarkAppearance() ? darkPalettes : palettes)[season];
+}
 
-  return decorations[theme];
+export function useDecorations(): Decorations {
+  const season = useAppearance(state => state.theme);
+  return (useDarkAppearance() ? darkDecorations : decorations)[season];
 }
 
 export function useThemedStyles<
@@ -380,6 +493,7 @@ export function useThemedStyles<
       const key of Object.keys(colors) as
         (keyof Palette)[]
     ) {
+      if (key === 'white') continue;
       replacements.set(
         colors[key],
         palette[key],
@@ -396,7 +510,9 @@ export function useThemedStyles<
               ([property, value]) => [
                 property,
 
-                typeof value === 'string' &&
+                property === 'color' && value === colors.white
+                  ? colors.white
+                  : typeof value === 'string' &&
                 replacements.has(value)
                   ? replacements.get(value)
                   : value,

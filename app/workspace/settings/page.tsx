@@ -770,6 +770,7 @@ export default async function BusinessSettingsPage({
             {title}
           </a>
         ))}
+        <Link href="/workspace/mobile-appearance" className={subtleClass}>Mobile Appearance</Link>
       </nav>
 
       {/* BUSINESS PROFILE */}

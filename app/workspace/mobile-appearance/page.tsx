@@ -1,3 +1,4 @@
+import { ActionButton } from '@/src/components/action-feedback';
 
 import Link from 'next/link';
 
@@ -206,7 +207,7 @@ export default async function MobileAppearancePage({
       }}
     >
       <Link
-        href="/workspace"
+        href="/workspace/settings"
 
         style={{
           color: 'inherit',
@@ -214,7 +215,7 @@ export default async function MobileAppearancePage({
           textDecoration: 'none',
         }}
       >
-        ← Back to workspace
+        ← Business Settings
       </Link>
 
       <header
@@ -232,7 +233,7 @@ export default async function MobileAppearancePage({
               display: 'flex',
               alignItems: 'center',
               gap: 10,
-              color: '#80602E',
+              color: 'var(--gr-theme-gold)',
               fontSize: 12,
               fontWeight: 600,
               letterSpacing: 1,
@@ -274,13 +275,7 @@ export default async function MobileAppearancePage({
       {params.status === 'saved' ? (
         <p
           role="status"
-
-          style={{
-            padding: 14,
-            background: '#E7F3E8',
-            borderRadius: 10,
-            color: '#215441',
-          }}
+          className="rounded-xl border border-gr-success-border bg-gr-success-bg p-4 text-gr-success"
         >
           Mobile appearance updated successfully.
         </p>
@@ -290,13 +285,7 @@ export default async function MobileAppearancePage({
       params.status === 'invalid' ? (
         <p
           role="alert"
-
-          style={{
-            padding: 14,
-            background: '#FFF1F0',
-            borderRadius: 10,
-            color: '#A83232',
-          }}
+          className="rounded-xl border border-gr-danger-border bg-gr-danger-bg p-4 text-gr-danger"
         >
           The appearance could not be saved.
           Please try again.
@@ -308,7 +297,7 @@ export default async function MobileAppearancePage({
           role="alert"
 
           style={{
-            border: '1px solid #E5DDD1',
+            border: '1px solid var(--gr-theme-border)',
             borderRadius: 12,
             padding: 24,
           }}
@@ -349,13 +338,13 @@ export default async function MobileAppearancePage({
                     borderRadius: 16,
 
                     border: active
-                      ? `2px solid ${theme.primary}`
-                      : '1px solid #E5DDD1',
+                      ? '2px solid var(--gr-theme-gold)'
+                      : '1px solid var(--gr-theme-border)',
 
                     display: 'grid',
                     gap: 15,
-                    background: '#FFFFFF',
-                    color: '#29231E',
+                    background: 'var(--gr-theme-surface)',
+                    color: 'var(--gr-theme-text)',
                   }}
                 >
                   <div
@@ -473,7 +462,7 @@ export default async function MobileAppearancePage({
                         margin: 0,
                         fontSize: 13,
                         lineHeight: 1.7,
-                        color: '#766C60',
+                        color: 'var(--gr-theme-muted)',
                       }}
                     >
                       {theme.description}
@@ -489,22 +478,27 @@ export default async function MobileAppearancePage({
                       value={theme.id}
                     />
 
-                    <button
+                    <ActionButton
                       type="submit"
+                      pendingLabel="Saving appearance…"
                       disabled={active}
 
                       style={{
                         width: '100%',
                         minHeight: 48,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
 
                         background:
                           active
-                            ? '#EEECE7'
+                            ? 'var(--gr-theme-surface-alt)'
                             : theme.primary,
 
                         color:
                           active
-                            ? '#60594F'
+                            ? 'var(--gr-theme-text)'
                             : '#FFFFFF',
 
                         fontWeight: 600,
@@ -521,7 +515,7 @@ export default async function MobileAppearancePage({
                       {active
                         ? 'Currently active'
                         : `Activate ${theme.name}`}
-                    </button>
+                    </ActionButton>
                   </form>
                 </article>
               );
@@ -530,7 +524,7 @@ export default async function MobileAppearancePage({
 
           <section
             style={{
-              border: '1px solid #E5DDD1',
+              border: '1px solid var(--gr-theme-border)',
               padding: 20,
               borderRadius: 12,
               display: 'grid',

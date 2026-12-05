@@ -33,6 +33,7 @@ import Svg, {
 
 import {
   useAppearance,
+  useDarkAppearance,
   useDecorations,
 } from '../theme/brand';
 
@@ -720,6 +721,7 @@ export const SeasonalBackground = memo(
     );
 
     const theme = useDecorations();
+    const isDark = useDarkAppearance();
 
     const { width } =
       useWindowDimensions();
@@ -817,7 +819,7 @@ export const SeasonalBackground = memo(
             {
               opacity: progress.interpolate({
                 inputRange: [0, 1],
-                outputRange: [0.12, 0.64],
+                outputRange: [0.12, isDark ? 0.38 : 0.64],
               }),
 
               transform: [
@@ -847,11 +849,9 @@ export const SeasonalBackground = memo(
             without blurring text or icons. */}
 
         <LinearGradient
-          colors={[
-            'rgba(255,252,247,0.42)',
-            'rgba(255,252,247,0.16)',
-            'rgba(255,252,247,0)',
-          ]}
+          colors={isDark
+            ? ['rgba(12,10,14,0.36)', 'rgba(12,10,14,0.14)', 'rgba(12,10,14,0)']
+            : ['rgba(255,252,247,0.42)', 'rgba(255,252,247,0.16)', 'rgba(255,252,247,0)']}
           locations={[0, 0.48, 1]}
           style={styles.headerSoftening}
         />

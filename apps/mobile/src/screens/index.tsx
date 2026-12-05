@@ -42,6 +42,7 @@ import AmaraRecommendations from
 
 import {
   loadCatalogue,
+  PAGE_SIZE,
   type Product,
 } from '../lib/catalogue';
 
@@ -70,7 +71,8 @@ import {
 
 const EMPTY_PRODUCTS: Product[] = [];
 
-const MAX_DISCOVERY_PAGES = 3;
+// Choose a catalogue sample once per launch, independent of component renders.
+const DISCOVERY_SAMPLE_PAGE = 3 + Math.floor(Math.random() * 37);
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -150,54 +152,17 @@ export default function HomeScreen() {
           return EMPTY_PRODUCTS;
         }
 
-        const products =
-          new Map<string, Product>();
+        const adjacent = await loadCatalogue({ offset: nextOffset, signal });
+        if (adjacent.nextOffset === undefined) return adjacent.items;
 
-        const visitedOffsets =
-          new Set<number>();
-
-        let offset:
-          number | undefined =
-            nextOffset;
-
-        for (
-          let pageNumber = 0;
-          pageNumber <
-            MAX_DISCOVERY_PAGES - 1 &&
-          typeof offset === 'number';
-          pageNumber += 1
-        ) {
-          if (
-            signal.aborted ||
-            visitedOffsets.has(offset)
-          ) {
-            break;
-          }
-
-          visitedOffsets.add(offset);
-
-          const page =
-            await loadCatalogue({
-              offset,
-              signal,
-            });
-
-          for (
-            const item of page.items
-          ) {
-            products.set(
-              item.id,
-              item,
-            );
-          }
-
-          offset =
-            page.nextOffset;
-        }
-
-        return Array.from(
-          products.values(),
-        );
+        // A short catalogue may not reach the sample. Fall back to the next
+        // sequential page while keeping the number of requests bounded.
+        const sample = await loadCatalogue({ offset: DISCOVERY_SAMPLE_PAGE * PAGE_SIZE, signal });
+        const extra = sample.items.length ? sample : await loadCatalogue({
+          offset: adjacent.nextOffset,
+          signal,
+        });
+        return [...adjacent.items, ...extra.items];
       },
     });
 

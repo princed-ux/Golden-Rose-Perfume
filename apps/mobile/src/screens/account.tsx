@@ -43,6 +43,8 @@ import { WhatsAppIcon } from '../components/whatsapp-icon';
 
 import {
   colors,
+  displayModes,
+  useAppearance,
   usePalette,
   useThemedStyles,
 } from '../theme/brand';
@@ -51,6 +53,8 @@ export default function AccountScreen() {
   const router = useRouter();
 
   const palette = usePalette();
+  const displayMode = useAppearance(state => state.displayMode);
+  const setDisplayMode = useAppearance(state => state.setDisplayMode);
   const ui = useUI();
   const styles = useThemedStyles(baseStyles);
 
@@ -324,6 +328,34 @@ export default function AccountScreen() {
         </View>
       )}
 
+      <View style={ui.panel} accessibilityRole="radiogroup" accessibilityLabel="Appearance">
+        <Text accessibilityRole="header" style={ui.sectionTitle}>Appearance</Text>
+        <Text style={ui.muted}>Choose a display mode for this device.</Text>
+        <View style={styles.appearanceOptions}>
+          {displayModes.map(mode => {
+            const selected = mode === displayMode;
+            const label = mode[0].toUpperCase() + mode.slice(1);
+            return (
+              <Pressable
+                key={mode}
+                accessibilityRole="radio"
+                accessibilityState={{ selected, checked: selected }}
+                onPress={() => setDisplayMode(mode)}
+                style={[
+                  styles.appearanceOption,
+                  { backgroundColor: selected ? palette.cream : palette.surface,
+                    borderColor: selected ? palette.goldDark : palette.border },
+                ]}
+              >
+                <Text style={{ color: selected ? palette.goldDark : palette.text, fontWeight: '600' }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
       {visibleError ? (
         <Text
           accessibilityLiveRegion="polite"
@@ -440,6 +472,11 @@ export default function AccountScreen() {
 }
 
 const baseStyles = StyleSheet.create({
+  appearanceOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  appearanceOption: {
+    flexGrow: 1, minWidth: 72, minHeight: 46, alignItems: 'center',
+    justifyContent: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 10,
+  },
   authContainer: {
     width: '100%',
     maxWidth: 520,

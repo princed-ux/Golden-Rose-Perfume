@@ -42,6 +42,58 @@ test('verified owner and cashier retain their server-authorized roles', async ()
   for (const role of ['owner','cashier']) assert.equal((await fixture({role}).requireStaff()).role,role);
 });
 
+test('Mobile Appearance authorizes both the page and save before Supabase access', async () => {
+  function appearance(role) {
+    const writes = [];
+    const revalidated = [];
+    let opened = 0;
+    const redirect = url => { throw new Error('REDIRECT:' + url); };
+    const file = 'app/workspace/mobile-appearance/page.tsx';
+    const compiled = ts.transpileModule(readFileSync(file, 'utf8') + '\nexport { saveAppearance };', {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const query = {
+      select() { return this; },
+      update(value) { writes.push(value); return this; },
+      eq(field, value) { assert.deepEqual([field, value], ['id', 1]); return this; },
+      async maybeSingle() { return { data: { theme: writes.at(-1)?.theme ?? 'christmas' }, error: null }; },
+    };
+    const mocks = {
+      'react/jsx-runtime': load('react/jsx-runtime'),
+      'lucide-react': Object.fromEntries(['Check','Flower2','Snowflake','Sparkles','Smartphone'].map(name => [name, () => null])),
+      'next/link': { default: () => null },
+      'next/cache': { revalidatePath: path => revalidated.push(path) },
+      'next/navigation': { redirect },
+      '@/src/components/action-feedback': { ActionButton: () => null },
+      '@/src/lib/golden-rose/staff': { requireStaff: async () => role ? { role } : redirect('/staff/login') },
+      '@/src/lib/supabase/server': { createClient: async () => {
+        opened++;
+        return { from(table) { assert.equal(table, 'gr_customer_app_appearance'); return query; } };
+      } },
+    };
+    const exports = {};
+    new Function('require', 'exports', compiled)(name => {
+      assert.ok(name in mocks, 'Unexpected input ' + name);
+      return mocks[name];
+    }, exports);
+    return { ...exports, writes, revalidated, opened: () => opened };
+  }
+
+  const form = new FormData();
+  form.set('theme', 'easter');
+  for (const role of ['cashier', 'customer', null]) {
+    const page = appearance(role);
+    await assert.rejects(page.default({ searchParams: Promise.resolve({}) }), /REDIRECT:/);
+    await assert.rejects(page.saveAppearance(form), /REDIRECT:/);
+    assert.equal(page.opened(), 0);
+  }
+  const owner = appearance('owner');
+  assert.ok(await owner.default({ searchParams: Promise.resolve({}) }));
+  await assert.rejects(owner.saveAppearance(form), /status=saved/);
+  assert.deepEqual(owner.writes, [{ theme: 'easter' }]);
+  assert.deepEqual(owner.revalidated, ['/workspace/mobile-appearance']);
+});
+
 // Run the existing auth-form regression suite against its actual validator.
 source('src/components/auth-form.test.ts', {
   'node:test': load('node:test'),
