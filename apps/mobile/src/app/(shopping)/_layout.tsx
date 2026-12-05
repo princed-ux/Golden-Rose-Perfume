@@ -31,6 +31,7 @@ import {
   LayoutGrid,
   Heart,
   ShoppingBag,
+  Bell,
   UserRound,
 } from 'lucide-react-native';
 
@@ -38,6 +39,7 @@ import {
   useCustomerSession,
 } from '../../lib/customer-auth';
 
+import { useEngagementFeed } from '../../lib/engagement';
 import {
   useShop,
 } from '../../components/commerce';
@@ -101,6 +103,9 @@ function CustomerHeader() {
     width < 360 ||
     fontScale > 1.4;
 
+  const feed = useEngagementFeed(customer.user?.id ?? null, 'inbox', customer.ready);
+  const unread = feed.data?.pages[0]?.unread ?? 0;
+
   const count = useShop(state =>
     state.bag.reduce(
       (sum, item) =>
@@ -156,6 +161,14 @@ function CustomerHeader() {
         </View>
 
         <View style={styles.headerActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel={unread ? 'Notifications, ' + unread + ' unread' : 'Notifications'}
+            onPress={() => router.push('/notifications')}
+            style={[styles.iconButton, { backgroundColor: palette.cream, borderColor: palette.border }]}>
+            <Bell size={20} color={palette.goldDark} />
+            {unread > 0 && <View style={[styles.badge, { backgroundColor: palette.espresso }]}>
+              <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
+            </View>}
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open wishlist"
@@ -531,7 +544,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     flexShrink: 0,
-    gap: 7,
+    gap: 5,
   },
 
   iconButton: {

@@ -771,6 +771,7 @@ export default async function BusinessSettingsPage({
           </a>
         ))}
         <Link href="/workspace/mobile-appearance" className={subtleClass}>Mobile Appearance</Link>
+        <Link href="/workspace/customer-engagement" className={subtleClass}>Customer Engagement</Link>
       </nav>
 
       {/* BUSINESS PROFILE */}

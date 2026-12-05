@@ -1,3 +1,4 @@
+import { detachCustomerPush } from '../lib/customer-push';
 import { HOME_PATH } from '../lib/shopping-routes';
 
 import {
@@ -139,6 +140,7 @@ export default function AccountScreen() {
     setMessage('');
 
     try {
+      if (user) await detachCustomerPush(user.id).catch(() => {});
       const result =
         await client.auth.signOut({
           scope: 'local',
@@ -355,6 +357,10 @@ export default function AccountScreen() {
           })}
         </View>
       </View>
+
+      <Button secondary onPress={() => router.push({ pathname: '/notifications', params: { preferences: '1' } })}>
+        Notifications and preferences
+      </Button>
 
       {visibleError ? (
         <Text

@@ -38,6 +38,7 @@ import type {
 
 export const MOBILE_APPEARANCE_ROUTE =
   '/workspace/mobile-appearance';
+export const CUSTOMER_ENGAGEMENT_ROUTE = '/workspace/customer-engagement';
 
 interface DelegatedNavigationItem {
   id: DelegatedModuleId;
@@ -248,7 +249,7 @@ export function WorkspaceNavigation({
   const isDelegatedRoute =
     livePermissions &&
     (
-      isAppearanceRoute ||
+      isAppearanceRoute || matchesRoute(pathname, CUSTOMER_ENGAGEMENT_ROUTE) ||
 
       delegatedItems.some(item =>
         matchesRoute(pathname, item.href),
@@ -309,6 +310,12 @@ export function WorkspaceNavigation({
         }}
       />
     );
+  }
+
+  function renderEngagement() {
+    if (!canManageMobileAppearance) return null;
+    return <NavigationButton key="customer-engagement" label="Customer Engagement" icon={Smartphone}
+      active={matchesRoute(pathname, CUSTOMER_ENGAGEMENT_ROUTE)} navigate={() => router.push(CUSTOMER_ENGAGEMENT_ROUTE)} />;
   }
 
   const hasOrders =
@@ -390,6 +397,7 @@ export function WorkspaceNavigation({
             ...entries,
 
             renderMobileAppearance(),
+            renderEngagement(),
           ];
         }
 
@@ -411,7 +419,7 @@ export function WorkspaceNavigation({
         renderDelegated('permissions')}
 
       {!hasSettings &&
-        renderMobileAppearance()}
+        <>{renderMobileAppearance()}{renderEngagement()}</>}
     </nav>
   );
 }

@@ -47,6 +47,7 @@ import {
   ArrowRight,
 } from 'lucide-react-native';
 
+import { useCustomerPush } from '../lib/customer-push';
 import {
   useCustomerSession,
 } from '../lib/customer-auth';
@@ -547,6 +548,7 @@ function ApplicationStack() {
 
   const [ready, setReady] =
     useState(false);
+  useCustomerPush(user?.id ?? null, ready);
 
   /*
    * Restore shopping only after the customer

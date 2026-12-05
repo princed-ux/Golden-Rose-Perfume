@@ -494,6 +494,12 @@ export default function HomeScreen() {
             onSignIn={openSignIn}
           />
 
+          <View style={ui.panel}>
+            <Text style={ui.sectionTitle}>Fragrance Journal</Text>
+            <Text style={ui.muted}>Explore fragrance care, gifting and choosing a scent.</Text>
+            <Button secondary onPress={() => router.push('/fragrance-journal')}>Browse the journal</Button>
+          </View>
+
           {/* General fragrance discovery */}
 
           <View style={styles.section}>

@@ -57,7 +57,7 @@ import {
   type SuiteModuleId,
 } from './workspace-model';
 
-import { MOBILE_APPEARANCE_ROUTE, WorkspaceBrand, WorkspaceNavigation } from './workspace-navigation';
+import { CUSTOMER_ENGAGEMENT_ROUTE, MOBILE_APPEARANCE_ROUTE, WorkspaceBrand, WorkspaceNavigation } from './workspace-navigation';
 import './workspace.css';
 
 const metrics = [
@@ -656,6 +656,8 @@ function WorkspaceFrame({
       .includes(query.trim().toLowerCase()),
   );
 
+  const engagementMatches = live && role === 'owner' &&
+    'customer engagement broadcasts fragrance journal education notifications'.includes(query.trim().toLowerCase());
   const appearanceMatches = live && role === 'owner' &&
     'mobile appearance customer app theme season'.includes(query.trim().toLowerCase());
 
@@ -1349,6 +1351,11 @@ function WorkspaceFrame({
             </label>
 
             <ul className="owner-search-results">
+              {engagementMatches && (
+                <li><button type="button" onClick={() => { setOverlay(null); router.push(CUSTOMER_ENGAGEMENT_ROUTE); }}>
+                  Customer Engagement <ArrowUpRight size={14} aria-hidden="true" />
+                </button></li>
+              )}
               {appearanceMatches && (
                 <li>
                   <button type="button" onClick={() => {
@@ -1382,7 +1389,7 @@ function WorkspaceFrame({
               ))}
             </ul>
 
-            {!matches.length && !appearanceMatches && (
+            {!matches.length && !appearanceMatches && !engagementMatches && (
               <p role="status">
                 No modules match your search.
               </p>

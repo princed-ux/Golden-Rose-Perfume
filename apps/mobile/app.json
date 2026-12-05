@@ -45,7 +45,14 @@
       ],
       "expo-image",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#B28C54",
+          "defaultChannel": "golden-rose-updates"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
