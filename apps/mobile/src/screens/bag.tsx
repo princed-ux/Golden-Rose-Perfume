@@ -1,7 +1,3 @@
-import { SHOP_PATH } from '../lib/shopping-routes';
-
-import { WhatsAppIcon } from '../components/whatsapp-icon';
-
 import {
   useCallback,
   useEffect,
@@ -22,15 +18,17 @@ import {
   useRouter,
 } from 'expo-router';
 
-import {
-  useQueryClient,
-} from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
 
 import {
   Minus,
   Plus,
   Trash2,
   UserRound,
+  ClipboardList,
+  CheckCircle2,
+  MapPin,
 } from 'lucide-react-native';
 
 import {
@@ -54,149 +52,248 @@ import {
 } from '../lib/customer-auth';
 
 import {
+  createOrderEnquiry,
+  assertOrderIdentity,
+  orderHistoryKey,
+  orderStatusLabel,
+  MAX_DELIVERY_LENGTH,
+  type OrderEnquiry,
+} from '../lib/customer-orders';
+
+import {
+  useCustomerDelivery,
+  preferredDeliveryAddress,
+  validDeliveryPhone,
+  type DeliveryAddress,
+} from '../lib/customer-delivery';
+
+import { SHOP_PATH } from '../lib/shopping-routes';
+import { WhatsAppIcon } from '../components/whatsapp-icon';
+
+import {
   colors,
   formatPrice,
   usePalette,
   useThemedStyles,
 } from '../theme/brand';
 
-import type {
-  Product,
-} from '../lib/catalogue';
+import type { Product } from '../lib/catalogue';
+
+/* =====================================================
+   GOLDEN ROSE — CUSTOMER SHOPPING BAG
+===================================================== */
 
 function clean(value: string) {
   return value.replace(/\s+/g, ' ').trim();
 }
 
-type PrefillIdentity = {
-  id: string;
-  name: string;
-  phone: string;
-  email: string;
+type CustomerSession =
+  ReturnType<typeof useCustomerSession>;
+
+type RequestAttempt = {
+  fingerprint: string;
+  key: string;
 };
 
-export default function BagScreen() {
+type VerifiedLine = {
+  variantId: string;
+  priceMinor: number;
+  quantity: number;
+};
+
+/* =====================================================
+   ACCOUNT-SCOPED CHECKOUT
+===================================================== */
+
+function ShoppingBagContent({
+  customer,
+}: {
+  customer: CustomerSession;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
 
   const palette = usePalette();
   const ui = useUI();
+  const styles = useThemedStyles(baseStyles);
 
-  const styles =
-    useThemedStyles(baseStyles);
+  const viewer =
+    customer.user?.id ?? null;
 
-  const customer = useCustomerSession();
+  const deliveryProfile =
+    useCustomerDelivery(
+      viewer,
+      customer.ready,
+    );
 
-  const bag = useShop(
-    state => state.bag,
-  );
+  const refreshDelivery =
+    deliveryProfile.refetch;
 
-  const setQuantity = useShop(
-    state => state.setQuantity,
-  );
+  const bag =
+    useShop(state => state.bag);
 
-  const remove = useShop(
-    state => state.removeFromBag,
-  );
+  const setQuantity =
+    useShop(state => state.setQuantity);
 
-  const saved = useSavedProducts(bag);
+  const remove =
+    useShop(state => state.removeFromBag);
+
+  const saved =
+    useSavedProducts(bag);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [delivery, setDelivery] = useState('');
 
+  const [
+    selectedAddress,
+    setSelectedAddress,
+  ] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [lastEnquiry, setLastEnquiry] =
+    useState<OrderEnquiry | null>(null);
 
   const request =
     useRef<AbortController | null>(null);
 
-  const focused = useRef(false);
+  const attempt =
+    useRef<RequestAttempt | null>(null);
 
-  const previousIdentity =
-    useRef<PrefillIdentity | null>(null);
+  const focused =
+    useRef(false);
 
-  /* =====================================================
-     AUTOMATIC CUSTOMER DETAILS
-  ===================================================== */
+  /*
+   * Manually edited fields must not be overwritten
+   * when account information arrives asynchronously.
+   */
+  const touched = useRef({
+    name: false,
+    phone: false,
+    email: false,
+    delivery: false,
+  });
+
+  /* ===================================================
+     CUSTOMER CONTACT AND ADDRESS AUTOFILL
+  =================================================== */
 
   useEffect(() => {
-    if (!customer.ready) return;
+    if (!customer.ready || request.current) {
+      return;
+    }
 
-    const current: PrefillIdentity = {
-      id: customer.user?.id ?? 'guest',
-      name: customer.displayName,
-      phone: customer.user?.phone ?? '',
-      email: customer.user?.email ?? '',
-    };
+    if (!touched.current.name) {
+      setName(customer.displayName);
+    }
 
-    const previous =
-      previousIdentity.current;
+    if (!touched.current.email) {
+      setEmail(customer.user?.email ?? '');
+    }
 
-    if (!previous) {
-      setName(value => value || current.name);
-      setPhone(value => value || current.phone);
-      setEmail(value => value || current.email);
-    } else if (previous.id !== current.id) {
-      /*
-       * Do not retain another customer's
-       * contact or delivery information.
-       */
-      request.current?.abort();
-
-      setName(current.name);
-      setPhone(current.phone);
-      setEmail(current.email);
-      setDelivery('');
-      setError('');
-    } else {
-      /*
-       * Update account-derived values without
-       * overwriting manually edited fields.
-       */
-      setName(value =>
-        !value || value === previous.name
-          ? current.name
-          : value,
-      );
-
-      setPhone(value =>
-        !value || value === previous.phone
-          ? current.phone
-          : value,
-      );
-
-      setEmail(value =>
-        !value || value === previous.email
-          ? current.email
-          : value,
+    if (!touched.current.phone) {
+      setPhone(
+        deliveryProfile.data?.phone ||
+        customer.user?.phone ||
+        '',
       );
     }
 
-    previousIdentity.current = current;
+    if (
+      !touched.current.delivery &&
+      deliveryProfile.data
+    ) {
+      const preferred =
+        preferredDeliveryAddress(
+          deliveryProfile.data,
+        );
+
+      setDelivery(
+        preferred?.details ?? '',
+      );
+
+      setSelectedAddress(
+        preferred?.id ?? null,
+      );
+    }
   }, [
     customer.ready,
-    customer.user?.id,
-    customer.user?.phone,
-    customer.user?.email,
     customer.displayName,
+    customer.user?.email,
+    customer.user?.phone,
+    deliveryProfile.data,
   ]);
+
+  /* ===================================================
+     SCREEN FOCUS AND REQUEST CANCELLATION
+  =================================================== */
 
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
 
+      if (viewer && customer.ready) {
+        void refreshDelivery();
+      }
+
       return () => {
         focused.current = false;
+
         request.current?.abort();
       };
-    }, []),
+    }, [
+      viewer,
+      customer.ready,
+      refreshDelivery,
+    ]),
   );
 
-  /* =====================================================
+  /* ===================================================
+     SAVED ADDRESS SELECTION
+  =================================================== */
+
+  function selectAddress(address: DeliveryAddress) {
+    if (busy) return;
+
+    touched.current.delivery = true;
+
+    setDelivery(address.details);
+
+    setSelectedAddress(address.id);
+
+    setError('');
+  }
+
+  function editDelivery(value: string) {
+    touched.current.delivery = true;
+
+    setSelectedAddress(null);
+
+    setDelivery(value);
+  }
+
+  function useSavedPhone() {
+    if (
+      busy ||
+      !deliveryProfile.data?.phone
+    ) {
+      return;
+    }
+
+    touched.current.phone = true;
+
+    setPhone(
+      deliveryProfile.data.phone,
+    );
+  }
+
+  /* ===================================================
      CART CALCULATIONS
-  ===================================================== */
+  =================================================== */
 
   const rows = bag.map(line => {
     const product =
@@ -207,9 +304,10 @@ export default function BagScreen() {
         item => item.id === line.variantId,
       );
 
-    const amount = variant
-      ? variant.priceMinor * line.quantity
-      : null;
+    const amount =
+      variant
+        ? variant.priceMinor * line.quantity
+        : null;
 
     return {
       line,
@@ -227,13 +325,15 @@ export default function BagScreen() {
   });
 
   const subtotal = rows.reduce(
-    (sum, row) => sum + (row.amount ?? 0),
+    (sum, row) =>
+      sum + (row.amount ?? 0),
     0,
   );
 
   const totalValid =
     Number.isSafeInteger(subtotal) &&
-    subtotal >= 0;
+    subtotal >= 0 &&
+    subtotal <= 9_000_000_000_000_000;
 
   const unavailable = rows.some(
     row =>
@@ -245,14 +345,20 @@ export default function BagScreen() {
   const checkoutReady =
     customer.ready &&
     bag.length > 0 &&
+    bag.length <= 50 &&
     !saved.loading &&
     !saved.error &&
     !unavailable &&
     totalValid;
 
+  /* ===================================================
+     PRODUCT AND ACCOUNT NAVIGATION
+  =================================================== */
+
   function openShop() {
     router.navigate({
       pathname: SHOP_PATH,
+
       params: {
         category: '',
         product: '',
@@ -264,6 +370,7 @@ export default function BagScreen() {
   function openProduct(product: Product) {
     router.push({
       pathname: '/shop/[product]',
+
       params: {
         product: product.id,
         name: product.name,
@@ -271,9 +378,37 @@ export default function BagScreen() {
     });
   }
 
-  /* =====================================================
+  function openOrderHistory() {
+    router.push('/order-history');
+  }
+
+  function openDeliveryDetails() {
+    router.push('/delivery-details');
+  }
+
+  /* ===================================================
+     EXPLICIT SEPARATE ORDER REQUEST
+  =================================================== */
+
+  function startNewRequest() {
+    if (
+      busy ||
+      request.current ||
+      !lastEnquiry
+    ) {
+      return;
+    }
+
+    attempt.current = null;
+
+    setLastEnquiry(null);
+    setNotice('');
+    setError('');
+  }
+
+  /* ===================================================
      VERIFIED WHATSAPP CHECKOUT
-  ===================================================== */
+  =================================================== */
 
   async function orderOnWhatsApp() {
     if (
@@ -284,6 +419,7 @@ export default function BagScreen() {
     }
 
     setError('');
+    setNotice('');
 
     const customerName =
       normalizeDisplayName(name);
@@ -292,18 +428,19 @@ export default function BagScreen() {
     const customerEmail = clean(email);
     const deliveryNote = clean(delivery);
 
-    const phoneDigits =
-      customerPhone.replace(/\D/g, '');
+    /* CONTACT VALIDATION */
 
-    if (customerName.length < 2) {
+    if (
+      customerName.length < 2 ||
+      customerName.length > 80
+    ) {
       setError('Enter your full name.');
       return;
     }
 
     if (
-      !/^\+?[\d\s()-]+$/.test(customerPhone) ||
-      phoneDigits.length < 7 ||
-      phoneDigits.length > 15
+      !customerPhone ||
+      !validDeliveryPhone(customerPhone)
     ) {
       setError('Enter a valid phone number.');
       return;
@@ -313,39 +450,76 @@ export default function BagScreen() {
       customerEmail &&
       (
         customerEmail.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-          customerEmail,
-        )
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/
+          .test(customerEmail)
       )
     ) {
       setError('Enter a valid email address.');
       return;
     }
 
-    if (deliveryNote.length > 500) {
-      setError('Delivery information is too long.');
+    if (
+      deliveryNote.length > MAX_DELIVERY_LENGTH
+    ) {
+      setError(
+        `Delivery information must not exceed ${MAX_DELIVERY_LENGTH} characters.`,
+      );
+
       return;
     }
 
-    const controller = new AbortController();
+    const controller =
+      new AbortController();
 
     request.current = controller;
 
     const timeout = setTimeout(
       () => controller.abort(),
-      60_000,
+      90_000,
     );
 
-    const initialIdentity =
-      customer.user?.id ?? 'guest';
+    const originalBag =
+      JSON.stringify(bag);
+
+    function canContinue() {
+      return (
+        !controller.signal.aborted &&
+        focused.current
+      );
+    }
+
+    function ensureUnchangedBag() {
+      if (
+        JSON.stringify(
+          useShop.getState().bag,
+        ) !== originalBag
+      ) {
+        throw new Error(
+          'Your shopping bag has changed. Review your order again.',
+        );
+      }
+    }
 
     setBusy(true);
 
     try {
+      /* ===============================================
+         VERIFY ACTIVE CUSTOMER SESSION
+      =============================================== */
+
+      await assertOrderIdentity(viewer);
+
+      if (!canContinue()) return;
+
+      /* ===============================================
+         REFRESH LIVE CATALOGUE PRODUCTS
+      =============================================== */
+
       const unique = Array.from(
         new Map(
           bag.map(line => [
             line.productId,
+
             {
               productId: line.productId,
               name: line.name,
@@ -362,7 +536,7 @@ export default function BagScreen() {
         offset < unique.length;
         offset += 5
       ) {
-        if (controller.signal.aborted) {
+        if (!canContinue()) {
           throw new Error('Request cancelled.');
         }
 
@@ -371,10 +545,12 @@ export default function BagScreen() {
             .slice(offset, offset + 5)
             .map(async reference => ({
               reference,
-              product: await findPublicProduct(
-                reference,
-                controller.signal,
-              ),
+
+              product:
+                await findPublicProduct(
+                  reference,
+                  controller.signal,
+                ),
             })),
         );
 
@@ -390,20 +566,28 @@ export default function BagScreen() {
               result.reference.productId,
               result.reference.name,
             ],
+
             result.product,
           );
         }
       }
 
+      /* ===============================================
+         VERIFY VARIANTS, QUANTITIES AND PRICES
+      =============================================== */
+
       let verifiedTotal = 0;
       let priceChanged = false;
 
-      const descriptions: string[] = [];
+      const verifiedLines:
+        VerifiedLine[] = [];
+
+      const selectedVariants =
+        new Set<string>();
 
       for (const row of rows) {
-        const product = latest.get(
-          row.line.productId,
-        );
+        const product =
+          latest.get(row.line.productId);
 
         const variant =
           product?.variants.find(
@@ -427,8 +611,18 @@ export default function BagScreen() {
         }
 
         if (
+          selectedVariants.has(variant.id)
+        ) {
+          throw new Error(
+            'Your bag contains a repeated product variant.',
+          );
+        }
+
+        selectedVariants.add(variant.id);
+
+        if (
           variant.priceMinor !==
-          row.variant?.priceMinor
+            row.variant?.priceMinor
         ) {
           priceChanged = true;
         }
@@ -448,27 +642,20 @@ export default function BagScreen() {
 
         verifiedTotal += amount;
 
-        const option = variant.sizeMl
-          ? ` (${variant.sizeMl} ml)`
-          : '';
+        if (
+          !Number.isSafeInteger(verifiedTotal) ||
+          verifiedTotal > 9_000_000_000_000_000
+        ) {
+          throw new Error(
+            'Unable to verify your order total.',
+          );
+        }
 
-        const sku = variant.sku
-          ? ` — SKU: ${clean(variant.sku)}`
-          : '';
-
-        descriptions.push(
-          `${descriptions.length + 1}. ${clean(product.name)}${option}${sku}\n` +
-          `${row.line.quantity} × ${formatPrice(variant.priceMinor)} = ${formatPrice(amount)}`,
-        );
-      }
-
-      if (
-        !Number.isSafeInteger(verifiedTotal) ||
-        verifiedTotal < 0
-      ) {
-        throw new Error(
-          'Unable to verify your order total.',
-        );
+        verifiedLines.push({
+          variantId: variant.id,
+          priceMinor: variant.priceMinor,
+          quantity: row.line.quantity,
+        });
       }
 
       if (
@@ -480,34 +667,186 @@ export default function BagScreen() {
         );
       }
 
-      if (
-        JSON.stringify(useShop.getState().bag) !==
-        JSON.stringify(bag)
-      ) {
-        throw new Error(
-          'Your shopping bag has changed. Review your order again.',
-        );
-      }
+      ensureUnchangedBag();
+
+      /* ===============================================
+         RETRIEVE OWNER-CONFIGURED WHATSAPP CONTACT
+      =============================================== */
 
       const number =
         await getOrderingNumber(
           controller.signal,
         );
 
+      if (!canContinue()) return;
+
+      await assertOrderIdentity(viewer);
+
+      ensureUnchangedBag();
+
+      /* ===============================================
+         PREVENT DUPLICATE REQUESTS DURING RETRIES
+      =============================================== */
+
+      const selectedItems = verifiedLines
+        .map(line => ({
+          variantId: line.variantId,
+          quantity: line.quantity,
+        }))
+        .sort((a, b) =>
+          a.variantId.localeCompare(b.variantId),
+        );
+
+      const fingerprint =
+        JSON.stringify({
+          viewer: viewer ?? 'guest',
+          name: customerName,
+          phone: customerPhone,
+          email: customerEmail,
+          delivery: deliveryNote,
+          items: selectedItems,
+        });
+
       if (
-        controller.signal.aborted ||
-        !focused.current ||
-        previousIdentity.current?.id !==
-          initialIdentity
+        lastEnquiry &&
+        attempt.current?.fingerprint !== fingerprint
       ) {
+        throw new Error(
+          'Your selection or delivery details have changed. Start a separate request before submitting the updated information.',
+        );
+      }
+
+      if (
+        attempt.current?.fingerprint !== fingerprint
+      ) {
+        attempt.current = {
+          fingerprint,
+          key: randomUUID(),
+        };
+      }
+
+      if (!canContinue()) return;
+
+      /* ===============================================
+         SAVE SERVER-VERIFIED ORDER ENQUIRY
+      =============================================== */
+
+      const enquiry =
+        await createOrderEnquiry(
+          viewer,
+
+          {
+            requestKey: attempt.current.key,
+            name: customerName,
+            phone: customerPhone,
+            email: customerEmail,
+            delivery: deliveryNote,
+            items: selectedItems,
+          },
+
+          controller.signal,
+        );
+
+      if (!canContinue()) return;
+
+      setLastEnquiry(enquiry);
+
+      setNotice(
+        `Request ${enquiry.reference} has been recorded.`,
+      );
+
+      if (viewer) {
+        void queryClient.invalidateQueries({
+          queryKey: orderHistoryKey(viewer),
+        });
+      }
+
+      /* ===============================================
+         CHECK DATABASE-RETURNED PRICES
+      =============================================== */
+
+      const verifiedByVariant = new Map(
+        verifiedLines.map(line => [
+          line.variantId,
+          line,
+        ]),
+      );
+
+      const pricesMatch =
+        enquiry.items.length === verifiedLines.length &&
+
+        enquiry.items.every(item => {
+          const expected =
+            verifiedByVariant.get(item.variantId);
+
+          return (
+            expected !== undefined &&
+            expected.priceMinor === item.priceMinor &&
+            expected.quantity === item.quantity
+          );
+        });
+
+      if (
+        !pricesMatch ||
+        enquiry.totalMinor !== verifiedTotal
+      ) {
+        throw new Error(
+          `Request ${enquiry.reference} was recorded, but its prices differ from your bag. WhatsApp has not been opened. Refresh your bag and contact the store about this reference before submitting another request.`,
+        );
+      }
+
+      if (
+        enquiry.status === 'cancelled' ||
+        enquiry.status === 'confirmed'
+      ) {
+        setNotice(
+          `Request ${enquiry.reference}: ${orderStatusLabel(enquiry.status)}. Contact the store or start a separate request if necessary.`,
+        );
+
         return;
       }
 
+      ensureUnchangedBag();
+
+      await assertOrderIdentity(viewer);
+
+      if (!canContinue()) return;
+
+      /* ===============================================
+         PREPARE WHATSAPP ORDER MESSAGE
+      =============================================== */
+
+      const descriptions =
+        enquiry.items.map((item, index) => {
+          const size =
+            item.sizeMl
+              ? ` (${item.sizeMl} ml)`
+              : '';
+
+          const sku =
+            item.sku
+              ? ` — SKU: ${clean(item.sku)}`
+              : '';
+
+          const lineTotal =
+            item.priceMinor * item.quantity;
+
+          return (
+            `${index + 1}. ${clean(item.name)}${size}${sku}\n` +
+
+            `${item.quantity} × ${formatPrice(item.priceMinor)} = ${formatPrice(lineTotal)}`
+          );
+        });
+
       const orderMessage = [
         'Hello Golden Rose Perfume.',
+
         'I would like to order the following fragrances:',
 
+        `Order request reference: ${enquiry.reference}`,
+
         `Customer: ${customerName}`,
+
         `Phone: ${customerPhone}`,
 
         customerEmail
@@ -516,7 +855,7 @@ export default function BagScreen() {
 
         ...descriptions,
 
-        `Estimated product total: ${formatPrice(verifiedTotal)}`,
+        `Estimated product total: ${formatPrice(enquiry.totalMinor)}`,
 
         deliveryNote
           ? `Delivery: ${deliveryNote}`
@@ -527,15 +866,29 @@ export default function BagScreen() {
         .filter(Boolean)
         .join('\n\n');
 
+      ensureUnchangedBag();
+
       await openWhatsApp(
         number,
         orderMessage,
       );
+
+      if (!controller.signal.aborted) {
+        setNotice(
+          `Request ${enquiry.reference} is saved. Complete the conversation in WhatsApp. This is not a payment confirmation.`,
+        );
+      }
+
+      /*
+       * Keep the customer's bag and request reference.
+       * Opening WhatsApp is not proof of message
+       * transmission, payment or order completion.
+       */
     } catch (issue) {
       if (focused.current) {
         setError(
           controller.signal.aborted
-            ? 'The request was cancelled or timed out. Please try again.'
+            ? 'The request was cancelled or timed out. Retry the same request before creating another one.'
             : issue instanceof Error
               ? issue.message
               : 'Unable to prepare your order.',
@@ -543,31 +896,119 @@ export default function BagScreen() {
       }
     } finally {
       clearTimeout(timeout);
-      request.current = null;
-      setBusy(false);
+
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
     }
   }
 
-  /* =====================================================
-     BAG INTERFACE
-  ===================================================== */
+  /* ===================================================
+     SHOPPING BAG INTERFACE
+  =================================================== */
+
+  const addresses =
+    deliveryProfile.data?.addresses ?? [];
 
   return (
     <Screen
       title="Shopping bag"
+
       subtitle={
         `${bag.reduce(
-          (sum, line) => sum + line.quantity,
+          (sum, line) =>
+            sum + line.quantity,
           0,
         )} items selected`
       }
-      refreshing={saved.refreshing}
+
+      refreshing={
+        saved.refreshing ||
+        (
+          !!viewer &&
+          deliveryProfile.isRefetching
+        )
+      }
+
       onRefresh={() => {
         if (!busy) {
           void saved.refresh();
+
+          if (viewer) {
+            void refreshDelivery();
+          }
         }
       }}
     >
+      {/* SAVED ORDER REQUEST */}
+
+      {lastEnquiry ? (
+        <View style={styles.requestNotice}>
+          <View style={ui.row}>
+            <CheckCircle2
+              size={23}
+              color={palette.success}
+            />
+
+            <View style={styles.lineIdentity}>
+              <Text style={styles.requestTitle}>
+                Order request recorded
+              </Text>
+
+              <Text style={styles.reference}>
+                {lastEnquiry.reference}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={ui.muted}>
+            {orderStatusLabel(lastEnquiry.status)}
+          </Text>
+
+          <Text style={ui.small}>
+            Estimated product total:
+            {' '}
+            {formatPrice(lastEnquiry.totalMinor)}
+          </Text>
+
+          {viewer ? (
+            <Button
+              secondary
+              disabled={busy}
+              onPress={openOrderHistory}
+            >
+              View my order requests
+            </Button>
+          ) : (
+            <Text style={ui.small}>
+              Keep your reference number.
+              Guest enquiries are not automatically
+              linked to an account.
+            </Text>
+          )}
+
+          <Button
+            secondary
+            disabled={busy}
+            onPress={startNewRequest}
+          >
+            Start a separate request
+          </Button>
+        </View>
+      ) : null}
+
+      {notice ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={styles.noticeText}
+        >
+          {notice}
+        </Text>
+      ) : null}
+
+      {/* BAG CONTENT */}
+
       {!bag.length ? (
         <EmptyState
           title="Your bag is empty"
@@ -598,6 +1039,8 @@ export default function BagScreen() {
             </View>
           ) : null}
 
+          {/* PRODUCT LINES */}
+
           {rows.map(
             ({
               line,
@@ -622,7 +1065,9 @@ export default function BagScreen() {
                       }
                       style={styles.thumbnail}
                     >
-                      <ProductPhoto product={product} />
+                      <ProductPhoto
+                        product={product}
+                      />
                     </Pressable>
                   ) : null}
 
@@ -727,6 +1172,8 @@ export default function BagScreen() {
             ),
           )}
 
+          {/* ORDER SUMMARY */}
+
           <View style={ui.panel}>
             <Text style={ui.sectionTitle}>
               Order summary
@@ -750,6 +1197,8 @@ export default function BagScreen() {
             </Text>
           </View>
 
+          {/* CUSTOMER CONTACT DETAILS */}
+
           <View style={ui.panel}>
             <View style={ui.row}>
               <UserRound
@@ -762,17 +1211,18 @@ export default function BagScreen() {
               </Text>
             </View>
 
-            {customer.user ? (
+            {viewer ? (
               <Text style={ui.muted}>
                 Your available account information
-                has been filled in automatically.
-                Confirm the details before ordering.
+                is filled in automatically.
+                Confirm your contact details before ordering.
               </Text>
             ) : (
               <>
                 <Text style={ui.muted}>
-                  Enter your details to order as a guest,
-                  or sign in to use your saved information.
+                  Order as a guest or sign in
+                  to use your saved information
+                  and keep your order history.
                 </Text>
 
                 <Button
@@ -781,6 +1231,7 @@ export default function BagScreen() {
                   onPress={() =>
                     router.navigate({
                       pathname: '/auth',
+
                       params: {
                         returnTo: '/bag',
                       },
@@ -792,6 +1243,14 @@ export default function BagScreen() {
               </>
             )}
 
+            {viewer &&
+            deliveryProfile.isError ? (
+              <Text style={ui.small}>
+                Saved delivery details are unavailable.
+                You can still enter your information manually.
+              </Text>
+            ) : null}
+
             <Text style={styles.label}>
               Full name
             </Text>
@@ -799,7 +1258,10 @@ export default function BagScreen() {
             <TextInput
               style={ui.input}
               value={name}
-              onChangeText={setName}
+              onChangeText={value => {
+                touched.current.name = true;
+                setName(value);
+              }}
               editable={!busy}
               autoComplete="name"
               autoCapitalize="words"
@@ -816,15 +1278,29 @@ export default function BagScreen() {
             <TextInput
               style={ui.input}
               value={phone}
-              onChangeText={setPhone}
+              onChangeText={value => {
+                touched.current.phone = true;
+                setPhone(value);
+              }}
               editable={!busy}
               keyboardType="phone-pad"
               autoComplete="tel"
               accessibilityLabel="Phone number"
-              maxLength={32}
+              maxLength={30}
               placeholder="Your phone number"
               placeholderTextColor={palette.muted}
             />
+
+            {deliveryProfile.data?.phone &&
+            phone !== deliveryProfile.data.phone ? (
+              <Button
+                secondary
+                disabled={busy}
+                onPress={useSavedPhone}
+              >
+                Use saved phone number
+              </Button>
+            ) : null}
 
             <Text style={styles.label}>
               Email (optional)
@@ -833,7 +1309,10 @@ export default function BagScreen() {
             <TextInput
               style={ui.input}
               value={email}
-              onChangeText={setEmail}
+              onChangeText={value => {
+                touched.current.email = true;
+                setEmail(value);
+              }}
               editable={!busy}
               autoCapitalize="none"
               autoCorrect={false}
@@ -844,26 +1323,166 @@ export default function BagScreen() {
               placeholder="Your email address"
               placeholderTextColor={palette.muted}
             />
+          </View>
+
+          {/* SAVED DELIVERY ADDRESSES */}
+
+          <View style={ui.panel}>
+            <View style={ui.row}>
+              <MapPin
+                size={23}
+                color={palette.goldDark}
+              />
+
+              <Text style={ui.sectionTitle}>
+                Delivery details
+              </Text>
+            </View>
+
+            {viewer ? (
+              <>
+                {deliveryProfile.isPending ? (
+                  <Text style={ui.small}>
+                    Loading saved addresses...
+                  </Text>
+                ) : addresses.length ? (
+                  <View
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel="Saved delivery addresses"
+                    style={styles.addressList}
+                  >
+                    {addresses.map(address => {
+                      const selected =
+                        selectedAddress === address.id;
+
+                      const preferred =
+                        deliveryProfile.data?.defaultAddressId ===
+                          address.id;
+
+                      return (
+                        <Pressable
+                          key={address.id}
+                          accessibilityRole="radio"
+                          accessibilityState={{
+                            checked: selected,
+                            selected,
+                            disabled: busy,
+                          }}
+                          disabled={busy}
+                          onPress={() =>
+                            selectAddress(address)
+                          }
+                          style={[
+                            styles.addressCard,
+
+                            selected && {
+                              borderColor: palette.goldDark,
+                              backgroundColor: palette.cream,
+                            },
+                          ]}
+                        >
+                          <View style={styles.addressIdentity}>
+                            <Text style={styles.addressLabel}>
+                              {address.label}
+                            </Text>
+
+                            {preferred ? (
+                              <Text style={ui.small}>
+                                Preferred address
+                              </Text>
+                            ) : null}
+
+                            <Text style={ui.muted}>
+                              {address.details}
+                            </Text>
+                          </View>
+
+                          {selected ? (
+                            <CheckCircle2
+                              size={21}
+                              color={palette.success}
+                            />
+                          ) : (
+                            <MapPin
+                              size={20}
+                              color={palette.goldDark}
+                            />
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : !deliveryProfile.isError ? (
+                  <Text style={ui.muted}>
+                    You have no saved delivery addresses.
+                  </Text>
+                ) : null}
+
+                <Button
+                  secondary
+                  disabled={busy}
+                  onPress={openDeliveryDetails}
+                >
+                  Manage saved addresses
+                </Button>
+              </>
+            ) : null}
 
             <Text style={styles.label}>
-              Delivery details (optional)
+              Delivery information (optional)
             </Text>
 
             <TextInput
               style={[
                 ui.input,
+
                 { minHeight: 100 },
               ]}
               value={delivery}
-              onChangeText={setDelivery}
+              onChangeText={editDelivery}
               editable={!busy}
               multiline
               textAlignVertical="top"
               accessibilityLabel="Delivery information"
-              maxLength={500}
+              maxLength={MAX_DELIVERY_LENGTH}
               placeholder="Delivery address or collection instructions"
               placeholderTextColor={palette.muted}
             />
+
+            <Text style={styles.characterCount}>
+              {delivery.length}
+              {' / '}
+              {MAX_DELIVERY_LENGTH}
+            </Text>
+
+            <Text style={ui.small}>
+              You can use a saved address or enter
+              different instructions for this request.
+              Editing the checkout field does not
+              change your saved address.
+            </Text>
+          </View>
+
+          {/* VERIFIED CHECKOUT INFORMATION */}
+
+          <View style={styles.checkoutInformation}>
+            <ClipboardList
+              size={21}
+              color={palette.goldDark}
+            />
+
+            <View style={styles.lineIdentity}>
+              <Text style={styles.requestTitle}>
+                Order request and reference
+              </Text>
+
+              <Text style={ui.small}>
+                Your request will be saved with
+                Golden Rose before WhatsApp opens.
+                The store uses your reference to review
+                your selected products and delivery details.
+              </Text>
+            </View>
           </View>
 
           {error ? (
@@ -874,6 +1493,8 @@ export default function BagScreen() {
               {error}
             </Text>
           ) : null}
+
+          {/* WHATSAPP CHECKOUT */}
 
           <Pressable
             disabled={busy || !checkoutReady}
@@ -886,6 +1507,7 @@ export default function BagScreen() {
             }}
             style={({ pressed }) => [
               styles.whatsappButton,
+
               (
                 busy ||
                 !checkoutReady ||
@@ -898,15 +1520,20 @@ export default function BagScreen() {
             <Text style={styles.whatsappText}>
               {busy
                 ? 'Verifying your order...'
-                : 'Order on WhatsApp'}
+                : lastEnquiry
+                  ? 'Continue on WhatsApp'
+                  : 'Order on WhatsApp'}
             </Text>
           </Pressable>
 
           <Text style={ui.small}>
-            Your contact information and selected
-            products will be included in the WhatsApp
-            message. An order request is not a payment
-            confirmation or an official receipt.
+            Your contact information, delivery
+            instructions and selected products will
+            be recorded by Golden Rose and included
+            in your WhatsApp message.
+
+            An enquiry is not proof of payment
+            or an official receipt.
           </Text>
 
           <Button
@@ -921,6 +1548,29 @@ export default function BagScreen() {
     </Screen>
   );
 }
+
+/* =====================================================
+   BAG ENTRY — ACCOUNT ISOLATION
+
+   Remount checkout when the customer identity changes.
+   This clears previous contact information, unsaved
+   addresses and pending request state.
+===================================================== */
+
+export default function BagScreen() {
+  const customer = useCustomerSession();
+
+  return (
+    <ShoppingBagContent
+      key={customer.user?.id ?? 'guest'}
+      customer={customer}
+    />
+  );
+}
+
+/* =====================================================
+   RESPONSIVE THEMED STYLES
+===================================================== */
 
 const baseStyles = StyleSheet.create({
   thumbnail: {
@@ -975,6 +1625,79 @@ const baseStyles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     fontWeight: '600',
+  },
+
+  addressList: {
+    gap: 9,
+  },
+
+  addressCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 13,
+  },
+
+  addressIdentity: {
+    flex: 1,
+    minWidth: 0,
+    gap: 5,
+  },
+
+  addressLabel: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  characterCount: {
+    color: colors.muted,
+    fontSize: 11,
+    textAlign: 'right',
+  },
+
+  requestNotice: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 16,
+    gap: 13,
+  },
+
+  requestTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '600',
+    lineHeight: 22,
+  },
+
+  reference: {
+    color: colors.goldDark,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+
+  noticeText: {
+    backgroundColor: colors.cream,
+    color: colors.success,
+    padding: 14,
+    borderRadius: 12,
+    fontSize: 13,
+    lineHeight: 21,
+  },
+
+  checkoutInformation: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: colors.cream,
+    borderRadius: 13,
+    padding: 14,
+    gap: 12,
   },
 
   whatsappButton: {

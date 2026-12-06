@@ -1,9 +1,4 @@
-import { detachCustomerPush } from '../lib/customer-push';
-import { HOME_PATH } from '../lib/shopping-routes';
-
-import {
-  useState,
-} from 'react';
+import { useState, type ReactNode } from 'react';
 
 import {
   Pressable,
@@ -13,9 +8,8 @@ import {
   View,
 } from 'react-native';
 
-import {
-  useRouter,
-} from 'expo-router';
+import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 
 import {
   Heart,
@@ -24,6 +18,11 @@ import {
   ChevronRight,
   Pencil,
   Check,
+  ClipboardList,
+  BookOpen,
+  Bell,
+  MapPin,
+  ShieldCheck,
 } from 'lucide-react-native';
 
 import {
@@ -40,7 +39,27 @@ import {
   normalizeDisplayName,
 } from '../lib/customer-auth';
 
-import { WhatsAppIcon } from '../components/whatsapp-icon';
+import {
+  detachCustomerPush,
+} from '../lib/customer-push';
+
+import {
+  customerDeliveryKey,
+} from '../lib/customer-delivery';
+
+import {
+  orderHistoryKey,
+} from '../lib/customer-orders';
+
+import {
+  engagementQueryKey,
+} from '../lib/engagement';
+
+import { HOME_PATH } from '../lib/shopping-routes';
+
+import {
+  WhatsAppIcon,
+} from '../components/whatsapp-icon';
 
 import {
   colors,
@@ -50,16 +69,111 @@ import {
   useThemedStyles,
 } from '../theme/brand';
 
-export default function AccountScreen() {
+/* =====================================================
+   GOLDEN ROSE — CUSTOMER ACCOUNT
+===================================================== */
+
+type CustomerSession =
+  ReturnType<typeof useCustomerSession>;
+
+type AccountMenuProps = {
+  label: string;
+  description?: string;
+  icon: ReactNode;
+  onPress: () => void;
+  disabled?: boolean;
+};
+
+/* =====================================================
+   ACCOUNT NAVIGATION COMPONENT
+===================================================== */
+
+function AccountMenuItem({
+  label,
+  description,
+  icon,
+  onPress,
+  disabled = false,
+}: AccountMenuProps) {
+  const palette = usePalette();
+
+  const styles =
+    useThemedStyles(baseStyles);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+
+      accessibilityLabel={label}
+
+      accessibilityState={{
+        disabled,
+      }}
+
+      disabled={disabled}
+
+      onPress={onPress}
+
+      style={[
+        styles.menuItem,
+
+        disabled && {
+          opacity: 0.6,
+        },
+      ]}
+    >
+      <View style={styles.menuIcon}>
+        {icon}
+      </View>
+
+      <View style={styles.menuIdentity}>
+        <Text style={styles.menuText}>
+          {label}
+        </Text>
+
+        {description ? (
+          <Text style={styles.menuDescription}>
+            {description}
+          </Text>
+        ) : null}
+      </View>
+
+      <ChevronRight
+        size={18}
+
+        color={palette.secondary}
+      />
+    </Pressable>
+  );
+}
+
+/* =====================================================
+   ACCOUNT CONTENT
+===================================================== */
+
+function AccountContent({
+  customer,
+}: {
+  customer: CustomerSession;
+}) {
   const router = useRouter();
 
-  const palette = usePalette();
-  const displayMode = useAppearance(state => state.displayMode);
-  const setDisplayMode = useAppearance(state => state.setDisplayMode);
-  const ui = useUI();
-  const styles = useThemedStyles(baseStyles);
+  const queryClient = useQueryClient();
 
-  const customer = useCustomerSession();
+  const palette = usePalette();
+
+  const ui = useUI();
+
+  const styles =
+    useThemedStyles(baseStyles);
+
+  const displayMode = useAppearance(
+    state => state.displayMode,
+  );
+
+  const setDisplayMode = useAppearance(
+    state => state.setDisplayMode,
+  );
 
   const {
     client,
@@ -86,23 +200,50 @@ export default function AccountScreen() {
   const [message, setMessage] =
     useState('');
 
+  /* ===================================================
+     CUSTOMER PROFILE
+  =================================================== */
+
   async function saveName() {
-    if (!client || !user || busy) return;
+    if (!client || !user || busy) {
+      return;
+    }
 
     const name =
       normalizeDisplayName(profileName);
 
     setError('');
+
     setMessage('');
 
-    if (name.length < 2) {
-      setError('Enter a valid display name.');
+    if (
+      name.length < 2 ||
+      name.length > 80
+    ) {
+      setError(
+        'Enter a valid display name.',
+      );
+
       return;
     }
 
     setBusy(true);
 
     try {
+      const current =
+        await client.auth.getSession();
+
+      if (
+        current.error ||
+
+        current.data.session?.user.id !==
+          user.id
+      ) {
+        throw new Error(
+          'Your account changed. Please try again.',
+        );
+      }
+
       const result =
         await client.auth.updateUser({
           data: {
@@ -110,21 +251,31 @@ export default function AccountScreen() {
           },
         });
 
-      if (result.error) throw result.error;
+      if (result.error) {
+        throw result.error;
+      }
 
-      if (result.data.user?.id !== user.id) {
+      if (
+        result.data.user?.id !== user.id
+      ) {
         throw new Error(
           'Unable to verify your profile update.',
         );
       }
 
       setProfileName(name);
+
       setEditingName(false);
-      setMessage('Your profile has been updated.');
+
+      setMessage(
+        'Your profile has been updated.',
+      );
     } catch (issue) {
       setError(
         issue instanceof Error
+
           ? issue.message
+
           : 'Unable to save your profile.',
       );
     } finally {
@@ -132,30 +283,138 @@ export default function AccountScreen() {
     }
   }
 
+  function editProfile() {
+    setProfileName(displayName);
+
+    setEditingName(true);
+
+    setError('');
+
+    setMessage('');
+  }
+
+  /* ===================================================
+     CUSTOMER SIGN OUT AND PRIVATE CACHE CLEANUP
+  =================================================== */
+
   async function signOut() {
-    if (!client || busy) return;
+    if (!client || busy) {
+      return;
+    }
 
     setBusy(true);
+
     setError('');
+
     setMessage('');
 
     try {
-      if (user) await detachCustomerPush(user.id).catch(() => {});
-      const result =
-        await client.auth.signOut({
-          scope: 'local',
-        });
+      const viewer =
+        user?.id ?? null;
 
-      if (result.error) throw result.error;
+      if (viewer) {
+        const current =
+          await client.auth.getSession();
+
+        if (
+          current.error ||
+
+          current.data.session?.user.id !==
+            viewer
+        ) {
+          throw new Error(
+            'Your account changed. Please try again.',
+          );
+        }
+
+        await detachCustomerPush(
+          viewer,
+        ).catch(() => {});
+
+        const privateKeys = [
+          customerDeliveryKey(viewer),
+
+          orderHistoryKey(viewer),
+
+          engagementQueryKey(
+            viewer,
+            'inbox',
+          ),
+
+          engagementQueryKey(
+            viewer,
+            'journal',
+          ),
+
+          [
+            'customer-notification-preferences',
+            viewer,
+          ] as const,
+        ];
+
+        await Promise.all(
+          privateKeys.map(queryKey =>
+            queryClient.cancelQueries({
+              queryKey,
+              exact: true,
+            }),
+          ),
+        );
+
+        // Recheck identity after asynchronous work.
+        // Do not sign out a different customer.
+
+        const latest =
+          await client.auth.getSession();
+
+        if (
+          latest.error ||
+
+          latest.data.session?.user.id !==
+            viewer
+        ) {
+          throw new Error(
+            'Your account changed. Please try again.',
+          );
+        }
+
+        const result =
+          await client.auth.signOut({
+            scope: 'local',
+          });
+
+        if (result.error) {
+          throw result.error;
+        }
+
+        for (const queryKey of privateKeys) {
+          queryClient.removeQueries({
+            queryKey,
+            exact: true,
+          });
+        }
+      } else {
+        const result =
+          await client.auth.signOut({
+            scope: 'local',
+          });
+
+        if (result.error) {
+          throw result.error;
+        }
+      }
 
       setProfileName('');
+
       setEditingName(false);
 
       router.navigate(HOME_PATH);
     } catch (issue) {
       setError(
         issue instanceof Error
+
           ? issue.message
+
           : 'Unable to sign out.',
       );
     } finally {
@@ -163,16 +422,25 @@ export default function AccountScreen() {
     }
   }
 
+  /* ===================================================
+     CUSTOMER SUPPORT
+  =================================================== */
+
   async function contactStore() {
-    if (contactBusy) return;
+    if (contactBusy) {
+      return;
+    }
 
     setContactBusy(true);
+
     setError('');
 
-    const controller = new AbortController();
+    const controller =
+      new AbortController();
 
     const timeout = setTimeout(
       () => controller.abort(),
+
       15_000,
     );
 
@@ -182,45 +450,77 @@ export default function AccountScreen() {
           controller.signal,
         );
 
+      if (controller.signal.aborted) {
+        throw new Error(
+          'Connection timed out.',
+        );
+      }
+
       await openWhatsApp(
         number,
+
         'Hello Golden Rose Perfume. I would like some assistance.',
       );
     } catch (issue) {
       setError(
         controller.signal.aborted
+
           ? 'Connection timed out. Please try again.'
+
           : issue instanceof Error
+
             ? issue.message
+
             : 'Customer support is unavailable.',
       );
     } finally {
       clearTimeout(timeout);
+
       setContactBusy(false);
     }
   }
 
-  const initials = displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(word =>
-      Array.from(word)[0]?.toUpperCase() ?? '',
-    )
-    .join('');
+  /* ===================================================
+     CUSTOMER IDENTITY PRESENTATION
+  =================================================== */
+
+  const initials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(
+        word =>
+          Array.from(word)[0]
+            ?.toUpperCase() ?? '',
+      )
+      .join('');
 
   const visibleError =
     error || customer.error;
 
+  /* ===================================================
+     ACCOUNT INTERFACE
+  =================================================== */
+
   return (
     <Screen
-      title={user ? 'Your account' : undefined}
+      title={
+        user
+          ? 'Your account'
+          : undefined
+      }
+
       subtitle={
         user
-          ? 'Manage your personal information'
+
+          ? 'Your profile and shopping preferences'
+
           : undefined
       }
     >
+      {/* CUSTOMER IDENTITY */}
+
       {!ready ? (
         <Loading />
       ) : user ? (
@@ -234,6 +534,7 @@ export default function AccountScreen() {
               ) : (
                 <UserRound
                   size={28}
+
                   color={palette.goldDark}
                 />
               )}
@@ -241,30 +542,35 @@ export default function AccountScreen() {
 
             <View style={styles.profileIdentity}>
               <Text style={styles.profileName}>
-                {displayName || 'Your profile'}
+                {displayName ||
+                  'Your profile'}
               </Text>
 
               <Text style={ui.muted}>
-                {user.email ??
+                {user.email ||
                   'Golden Rose customer'}
+              </Text>
+
+              <Text style={styles.memberLabel}>
+                Golden Rose customer
               </Text>
             </View>
 
             {!editingName ? (
               <Pressable
                 accessibilityRole="button"
+
                 accessibilityLabel="Edit profile"
+
                 disabled={busy}
-                onPress={() => {
-                  setProfileName(displayName);
-                  setEditingName(true);
-                  setError('');
-                  setMessage('');
-                }}
+
+                onPress={editProfile}
+
                 style={styles.iconButton}
               >
                 <Pencil
                   size={20}
+
                   color={palette.goldDark}
                 />
               </Pressable>
@@ -279,32 +585,53 @@ export default function AccountScreen() {
 
               <TextInput
                 style={ui.input}
+
                 value={profileName}
+
                 onChangeText={setProfileName}
+
                 editable={!busy}
+
                 autoComplete="name"
+
                 autoCapitalize="words"
+
                 maxLength={80}
+
                 accessibilityLabel="Your name"
+
                 placeholder="Enter your name"
-                placeholderTextColor={palette.muted}
+
+                placeholderTextColor={
+                  palette.muted
+                }
               />
 
               <Button
                 disabled={busy}
+
                 onPress={() => {
                   void saveName();
                 }}
               >
-                {busy ? 'Saving...' : 'Save changes'}
+                {busy
+
+                  ? 'Saving...'
+
+                  : 'Save changes'}
               </Button>
 
               <Button
                 secondary
+
                 disabled={busy}
+
                 onPress={() => {
                   setEditingName(false);
-                  setProfileName(displayName);
+
+                  setProfileName(
+                    displayName,
+                  );
                 }}
               >
                 Cancel
@@ -313,7 +640,8 @@ export default function AccountScreen() {
           ) : !displayName ? (
             <Button
               secondary
-              onPress={() => { setProfileName(displayName); setEditingName(true); }}
+
+              onPress={editProfile}
             >
               Add your name
             </Button>
@@ -322,49 +650,58 @@ export default function AccountScreen() {
       ) : (
         <View style={styles.authContainer}>
           <View style={ui.panel}>
-            <Text style={ui.title}>Your account</Text>
-            <Text style={ui.muted}>Sign in to manage your profile and save time when ordering.</Text>
-            <Button onPress={() => router.push({ pathname: '/auth', params: { returnTo: '/account' } })}>Sign in</Button>
-            <Button secondary onPress={() => router.push({ pathname: '/auth', params: { mode: 'register', returnTo: '/account' } })}>Create account</Button>
+            <Text style={ui.title}>
+              Your account
+            </Text>
+
+            <Text style={ui.muted}>
+              Sign in to manage your profile,
+              save delivery details, view order
+              requests and enjoy personalized
+              fragrance discovery.
+            </Text>
+
+            <Button
+              onPress={() =>
+                router.push({
+                  pathname: '/auth',
+
+                  params: {
+                    returnTo: '/account',
+                  },
+                })
+              }
+            >
+              Sign in
+            </Button>
+
+            <Button
+              secondary
+
+              onPress={() =>
+                router.push({
+                  pathname: '/auth',
+
+                  params: {
+                    mode: 'register',
+
+                    returnTo: '/account',
+                  },
+                })
+              }
+            >
+              Create account
+            </Button>
           </View>
         </View>
       )}
 
-      <View style={ui.panel} accessibilityRole="radiogroup" accessibilityLabel="Appearance">
-        <Text accessibilityRole="header" style={ui.sectionTitle}>Appearance</Text>
-        <Text style={ui.muted}>Choose a display mode for this device.</Text>
-        <View style={styles.appearanceOptions}>
-          {displayModes.map(mode => {
-            const selected = mode === displayMode;
-            const label = mode[0].toUpperCase() + mode.slice(1);
-            return (
-              <Pressable
-                key={mode}
-                accessibilityRole="radio"
-                accessibilityState={{ selected, checked: selected }}
-                onPress={() => setDisplayMode(mode)}
-                style={[
-                  styles.appearanceOption,
-                  { backgroundColor: selected ? palette.cream : palette.surface,
-                    borderColor: selected ? palette.goldDark : palette.border },
-                ]}
-              >
-                <Text style={{ color: selected ? palette.goldDark : palette.text, fontWeight: '600' }}>
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <Button secondary onPress={() => router.push({ pathname: '/notifications', params: { preferences: '1' } })}>
-        Notifications and preferences
-      </Button>
+      {/* ACCOUNT FEEDBACK */}
 
       {visibleError ? (
         <Text
           accessibilityLiveRegion="polite"
+
           style={ui.error}
         >
           {visibleError}
@@ -372,8 +709,16 @@ export default function AccountScreen() {
       ) : null}
 
       {message ? (
-        <View style={styles.successNotice}>
-          <Check size={19} color={palette.success} />
+        <View
+          accessibilityLiveRegion="polite"
+
+          style={styles.successNotice}
+        >
+          <Check
+            size={19}
+
+            color={palette.success}
+          />
 
           <Text style={styles.successText}>
             {message}
@@ -381,92 +726,329 @@ export default function AccountScreen() {
         </View>
       ) : null}
 
-      {user ? (
-        <View style={ui.panel}>
-          <Text style={ui.sectionTitle}>
-            Shopping
-          </Text>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.navigate('/wishlist')
-            }
-            style={styles.menuItem}
-          >
-            <Heart size={22} color={palette.goldDark} />
-
-            <Text style={styles.menuText}>
-              My wishlist
-            </Text>
-
-            <ChevronRight
-              size={18}
-              color={palette.secondary}
-            />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.navigate('/bag')
-            }
-            style={styles.menuItem}
-          >
-            <ShoppingBag
-              size={22}
-              color={palette.goldDark}
-            />
-
-            <Text style={styles.menuText}>
-              Shopping bag
-            </Text>
-
-            <ChevronRight
-              size={18}
-              color={palette.secondary}
-            />
-          </Pressable>
-        </View>
-      ) : null}
+      {/* SHOPPING AND ORDER MANAGEMENT */}
 
       <View style={ui.panel}>
-        <Text style={ui.sectionTitle}>
+        <Text
+          accessibilityRole="header"
+
+          style={ui.sectionTitle}
+        >
+          Your shopping
+        </Text>
+
+        {user ? (
+          <>
+            <AccountMenuItem
+              label="My order requests"
+
+              description="View your requests and their current status"
+
+              icon={
+                <ClipboardList
+                  size={22}
+
+                  color={palette.goldDark}
+                />
+              }
+
+              onPress={() =>
+                router.push('/order-history')
+              }
+            />
+
+            <AccountMenuItem
+              label="Delivery details"
+
+              description="Saved phone number and delivery addresses"
+
+              icon={
+                <MapPin
+                  size={22}
+
+                  color={palette.goldDark}
+                />
+              }
+
+              onPress={() =>
+                router.push('/delivery-details')
+              }
+            />
+          </>
+        ) : null}
+
+        <AccountMenuItem
+          label="My wishlist"
+
+          description="Your saved fragrances"
+
+          icon={
+            <Heart
+              size={22}
+
+              color={palette.goldDark}
+            />
+          }
+
+          onPress={() =>
+            router.navigate('/wishlist')
+          }
+        />
+
+        <AccountMenuItem
+          label="Shopping bag"
+
+          description="Review your selected products"
+
+          icon={
+            <ShoppingBag
+              size={22}
+
+              color={palette.goldDark}
+            />
+          }
+
+          onPress={() =>
+            router.navigate('/bag')
+          }
+        />
+      </View>
+
+      {/* CUSTOMER EDUCATION AND COMMUNICATION */}
+
+      <View style={ui.panel}>
+        <Text
+          accessibilityRole="header"
+
+          style={ui.sectionTitle}
+        >
+          Discover and stay connected
+        </Text>
+
+        <AccountMenuItem
+          label="Notifications"
+
+          description="Store news, announcements and updates"
+
+          icon={
+            <Bell
+              size={22}
+
+              color={palette.goldDark}
+            />
+          }
+
+          onPress={() =>
+            router.push('/notifications')
+          }
+        />
+
+        <AccountMenuItem
+          label="Fragrance Journal"
+
+          description="Fragrance education, care and inspiration"
+
+          icon={
+            <BookOpen
+              size={22}
+
+              color={palette.goldDark}
+            />
+          }
+
+          onPress={() =>
+            router.push('/fragrance-journal')
+          }
+        />
+
+        <Button
+          secondary
+
+          onPress={() =>
+            router.push({
+              pathname: '/notifications',
+
+              params: {
+                preferences: '1',
+              },
+            })
+          }
+        >
+          Notification preferences
+        </Button>
+      </View>
+
+      {/* CUSTOMER DISPLAY MODE */}
+
+      <View
+        style={ui.panel}
+
+        accessibilityRole="radiogroup"
+
+        accessibilityLabel="Appearance"
+      >
+        <Text
+          accessibilityRole="header"
+
+          style={ui.sectionTitle}
+        >
+          Appearance
+        </Text>
+
+        <Text style={ui.muted}>
+          Choose a display mode
+          for this device.
+        </Text>
+
+        <View style={styles.appearanceOptions}>
+          {displayModes.map(mode => {
+            const selected =
+              mode === displayMode;
+
+            return (
+              <Pressable
+                key={mode}
+
+                accessibilityRole="radio"
+
+                accessibilityState={{
+                  selected,
+                  checked: selected,
+                }}
+
+                onPress={() =>
+                  setDisplayMode(mode)
+                }
+
+                style={[
+                  styles.appearanceOption,
+
+                  {
+                    backgroundColor:
+                      selected
+
+                        ? palette.cream
+
+                        : palette.surface,
+
+                    borderColor:
+                      selected
+
+                        ? palette.goldDark
+
+                        : palette.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color:
+                      selected
+
+                        ? palette.goldDark
+
+                        : palette.text,
+
+                    fontWeight: '600',
+                  }}
+                >
+                  {mode[0].toUpperCase() +
+                    mode.slice(1)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={ui.small}>
+          System follows your device
+          appearance automatically.
+        </Text>
+      </View>
+
+      {/* PRIVACY AND SECURITY */}
+
+      <View style={ui.panel}>
+        <Text
+          accessibilityRole="header"
+
+          style={ui.sectionTitle}
+        >
+          Account settings
+        </Text>
+
+        <AccountMenuItem
+          label="Privacy and security"
+
+          description="Personal data, Amara preferences and account deletion"
+
+          icon={
+            <ShieldCheck
+              size={22}
+
+              color={palette.goldDark}
+            />
+          }
+
+          disabled={busy}
+
+          onPress={() =>
+            router.push('/privacy-security')
+          }
+        />
+      </View>
+
+      {/* CUSTOMER SUPPORT */}
+
+      <View style={ui.panel}>
+        <Text
+          accessibilityRole="header"
+
+          style={ui.sectionTitle}
+        >
           Customer support
         </Text>
 
-        <Pressable
-          accessibilityRole="button"
+        <AccountMenuItem
+          label={
+            contactBusy
+
+              ? 'Connecting...'
+
+              : 'Contact us on WhatsApp'
+          }
+
+          description="Speak with Golden Rose"
+
+          icon={
+            <WhatsAppIcon size={22} />
+          }
+
           disabled={contactBusy}
+
           onPress={() => {
             void contactStore();
           }}
-          style={styles.menuItem}
-        >
-          <WhatsAppIcon size={22} />
-
-          <Text style={styles.menuText}>
-            {contactBusy
-              ? 'Connecting...'
-              : 'Contact us on WhatsApp'}
-          </Text>
-
-          <ChevronRight
-            size={18}
-            color={palette.secondary}
-          />
-        </Pressable>
+        />
       </View>
+
+      {/* SIGN OUT */}
 
       {user ? (
         <Button
           secondary
+
           disabled={busy}
+
           onPress={() => {
             void signOut();
           }}
         >
-          {busy ? 'Please wait...' : 'Sign out'}
+          {busy
+
+            ? 'Please wait...'
+
+            : 'Sign out'}
         </Button>
       ) : null}
 
@@ -477,12 +1059,48 @@ export default function AccountScreen() {
   );
 }
 
+/* =====================================================
+   ACCOUNT-SCOPED ENTRY
+===================================================== */
+
+export default function AccountScreen() {
+  const customer =
+    useCustomerSession();
+
+  return (
+    <AccountContent
+      key={
+        customer.user?.id ?? 'guest'
+      }
+
+      customer={customer}
+    />
+  );
+}
+
+/* =====================================================
+   RESPONSIVE THEMED STYLES
+===================================================== */
+
 const baseStyles = StyleSheet.create({
-  appearanceOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  appearanceOption: {
-    flexGrow: 1, minWidth: 72, minHeight: 46, alignItems: 'center',
-    justifyContent: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 10,
+  appearanceOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
   },
+
+  appearanceOption: {
+    flexGrow: 1,
+    minWidth: 72,
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+  },
+
   authContainer: {
     width: '100%',
     maxWidth: 520,
@@ -516,28 +1134,16 @@ const baseStyles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  memberLabel: {
+    color: colors.goldDark,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+
   label: {
     color: colors.text,
     fontWeight: '600',
     fontSize: 13,
-  },
-
-  passwordField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-  },
-
-  passwordInput: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 52,
-    paddingHorizontal: 14,
-    color: colors.text,
-    fontSize: 16,
   },
 
   iconButton: {
@@ -551,18 +1157,37 @@ const baseStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 50,
-    paddingVertical: 8,
+    minHeight: 62,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
 
-  menuText: {
+  menuIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  menuIdentity: {
     flex: 1,
     minWidth: 0,
+    gap: 4,
+  },
+
+  menuText: {
     color: colors.text,
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
+  },
+
+  menuDescription: {
+    color: colors.secondary,
+    fontSize: 12,
+    lineHeight: 18,
   },
 
   successNotice: {
