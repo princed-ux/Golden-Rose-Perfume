@@ -600,8 +600,8 @@ export async function loadAmaraConversation(
         .select('*')
         .eq('user_id', userId)
         .eq('id', conversationId)
-        .single()
-        .abortSignal(signal),
+        .abortSignal(signal)
+        .single(),
     );
 
   if (result.error || !result.data) {
@@ -672,8 +672,8 @@ export async function createAmaraConversation(
           revision: 1,
         })
         .select('*')
-        .single()
-        .abortSignal(signal),
+        .abortSignal(signal)
+        .single(),
     );
 
   if (result.error || !result.data) {
@@ -744,8 +744,8 @@ export async function saveAmaraConversation(
           conversation.revision,
         )
         .select('*')
-        .maybeSingle()
-        .abortSignal(signal),
+        .abortSignal(signal)
+        .maybeSingle(),
     );
 
   if (result.error) {
@@ -793,8 +793,8 @@ export async function deleteAmaraConversation(
         .eq('user_id', userId)
         .eq('id', conversationId)
         .select('id')
-        .maybeSingle()
-        .abortSignal(signal),
+        .abortSignal(signal)
+        .maybeSingle(),
     );
 
   if (

@@ -23,6 +23,13 @@ describe('Golden Rose preview module permissions', () => {
     assert.equal(canViewModule('cashier', 'pos'), true);
   });
 
+  it('makes business Amara available to owners only', () => {
+    assert.equal(canViewModule('owner', 'assistant'), true);
+    for (const role of ['customer', 'manager', 'cashier', 'inventory_staff', 'sales_staff', 'accountant'] as const) {
+      assert.equal(canViewModule(role, 'assistant'), false);
+    }
+  });
+
   it('limits inventory staff to relevant operations', () => {
     assert.equal(canViewModule('inventory_staff', 'inventory'), true);
     assert.equal(canViewModule('inventory_staff', 'purchases'), true);

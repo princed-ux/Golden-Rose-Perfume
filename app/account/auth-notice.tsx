@@ -5,6 +5,7 @@ const messages: Record<string, string> = {
   'signed-out': 'You have been signed out.',
   expired: 'This reset link expired or could not be verified. Request a new one below.',
   'password-updated': 'Your password was updated.',
+  deleted: 'Your customer account was deleted.',
 };
 
 export async function AuthNotice({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {

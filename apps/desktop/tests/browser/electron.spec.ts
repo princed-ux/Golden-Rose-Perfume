@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { backend, login, products } from "./fixtures";
 
-test("existing Electron shell opens an isolated customer monitor and synchronizes the sale", async ({}, info) => {
-  test.setTimeout(60_000);
+test("Electron authenticates the fixture cashier, scans, prints and isolates the customer display", async ({}, info) => {
+  test.setTimeout(90_000);
+  const packagedExe = process.env.GR_ELECTRON_TEST_EXE;
   const profile = await mkdtemp(
     join(tmpdir(), "golden-rose-desktop-acceptance-"),
   );
@@ -16,18 +17,24 @@ test("existing Electron shell opens an isolated customer monitor and synchronize
   }
   env.GOLDEN_ROSE_TEST_PROFILE = profile;
   const application = await _electron.launch({
-    executablePath: resolve("node_modules/electron/dist/electron.exe"),
-    args: ["--disable-gpu", "electron-shell"],
+    executablePath: packagedExe || resolve("node_modules/electron/dist/electron.exe"),
+    args: packagedExe ? ["--disable-gpu"] : ["--disable-gpu", "electron-shell"],
     env,
-    timeout: 20_000,
+    timeout: 35_000,
   });
   try {
     const cashier = await application.firstWindow();
-    await backend(cashier);
+    const requests = await backend(cashier);
+    if (packagedExe) {
+      expect(cashier.url()).toBe("golden-rose://desktop/");
+      expect(await cashier.evaluate(() => isSecureContext && !("require" in window))).toBe(true);
+    }
+    await expect.poll(() => cashier.locator(".login-brand img").evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await login(cashier);
-    await cashier
-      .getByRole("button", { name: "Add " + products[0].name, exact: true })
-      .click();
+    const search = cashier.getByRole("textbox", { name: "Search products or scan barcode" });
+    await search.fill(products[0].barcode);
+    await search.press("Enter");
+    await expect(cashier.getByLabel("Quantity for " + products[0].name)).toHaveValue("1");
     await cashier
       .getByRole("button", { name: "Customer display", exact: true })
       .click();
@@ -84,6 +91,21 @@ test("existing Electron shell opens an isolated customer monitor and synchronize
         customer("document.querySelector('.customer-total')?.textContent"),
       )
       .toBe("₦25,000");
+    await cashier.getByRole("button", { name: /^Checkout/ }).click();
+    await cashier.getByRole("button", { name: "Cash payment", exact: true }).click();
+    await cashier.getByRole("button", { name: "Exact cash", exact: true }).click();
+    await cashier.getByRole("button", { name: "Confirm cash payment", exact: true }).click();
+    await expect(cashier.getByRole("heading", { name: "Receipt", exact: true })).toBeVisible();
+    expect(requests).toHaveLength(1);
+    const receipt = await application.evaluate(async ({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find(item => !item.webContents.getURL().includes("customer-display"));
+      if (!window) throw new Error("Cashier window unavailable");
+      return (await window.webContents.printToPDF({})).toString("base64");
+    });
+    const pdf = Buffer.from(receipt, "base64");
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    await writeFile(info.outputPath("fixture-receipt.pdf"), pdf);
+    await cashier.getByRole("button", { name: "Close dialog", exact: true }).click();
     await cashier
       .getByRole("button", { name: "Sign out", exact: true })
       .click();

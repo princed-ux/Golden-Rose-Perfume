@@ -197,7 +197,7 @@ const routeStyles = String.raw`
   .pos-cart-contents
 ) {
   scrollbar-width: thin;
-  scrollbar-color: #c6b5ba transparent;
+  scrollbar-color: var(--gr-theme-control-border) transparent;
   overscroll-behavior: contain;
 }
 
@@ -215,7 +215,7 @@ const routeStyles = String.raw`
   .pos-products,
   .pos-cart-contents
 )::-webkit-scrollbar-thumb {
-  background: #c6b5ba;
+  background: var(--gr-theme-control-border);
   border-radius: 10px;
 }
 

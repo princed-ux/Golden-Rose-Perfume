@@ -4,17 +4,29 @@ import { cookies } from 'next/headers';
 import { connection } from 'next/server';
 import { createClient } from '@/src/lib/supabase/server';
 import { RECOVERY_COOKIE } from '@/src/lib/customer/auth-policy';
+import { recoverySigningKey, validRecoveryProof } from '@/src/lib/customer/recovery-proof';
 import { CustomerAuthForm } from '@/src/components/customer-auth-form';
 import '../page.css';
 
 async function ResetForm() {
   await connection();
   const marker = (await cookies()).get(RECOVERY_COOKIE)?.value;
-  const claims = marker ? await (await createClient()).auth.getClaims().catch(() => null) : null;
-  if (!marker || claims?.data?.claims.session_id !== marker) {
-    return <p className="gr-auth-status">Open the link in your reset email, or <Link href="/account/forgot-password">request a new link</Link>.</p>;
+  const key = recoverySigningKey();
+  if (marker && key) {
+    try {
+      const client = await createClient();
+      const [claims, identity] = await Promise.all([client.auth.getClaims(), client.auth.getUser()]);
+      const sessionId = claims.data?.claims.session_id;
+      const user = identity.data.user;
+      if (!claims.error && !identity.error && typeof sessionId === 'string' && user &&
+          user.id === claims.data?.claims.sub && validRecoveryProof(marker, user, sessionId, key)) {
+        return <CustomerAuthForm mode="reset-password" />;
+      }
+    } catch {
+      // Require a freshly verified recovery flow when the session cannot be checked.
+    }
   }
-  return <CustomerAuthForm mode="reset-password" />;
+  return <p className="gr-auth-status">Open the link in your reset email, <Link href="/account/verify-recovery">enter your recovery code</Link>, or <Link href="/account/forgot-password">request a new email</Link>.</p>;
 }
 
 export default function ResetPasswordPage() {
@@ -24,7 +36,7 @@ export default function ResetPasswordPage() {
       <section className="gr-auth-panel" aria-labelledby="reset-title">
         <h1 id="reset-title">Choose a new password.</h1>
         <p className="gr-auth-intro">Set the password you will use to sign in.</p>
-        <Suspense fallback={<p role="status">Checking your reset link…</p>}><ResetForm /></Suspense>
+        <Suspense fallback={<p role="status">Checking your recovery session…</p>}><ResetForm /></Suspense>
       </section>
     </main>
   );

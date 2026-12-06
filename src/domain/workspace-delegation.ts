@@ -54,8 +54,7 @@ export function delegatedNavigation(
       value.role === staff.role &&
       typeof value.wholesaleAllowed === 'boolean' &&
       typeof value.dispatchAllowed === 'boolean' &&
-      typeof value.invoiceAllowed === 'boolean' &&
-      value.assistantAllowed === true
+      typeof value.invoiceAllowed === 'boolean'
     ) {
       if (value.wholesaleAllowed) {
         modules.push('wholesale');

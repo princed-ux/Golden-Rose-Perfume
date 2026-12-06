@@ -45,10 +45,6 @@
 
 .gr-auth { --auth-bg: var(--gr-theme-bg); --auth-panel: var(--gr-theme-surface); --auth-text: var(--gr-theme-text); --auth-muted: var(--gr-theme-muted); --auth-gold: var(--gr-theme-gold); --auth-border: var(--gr-theme-border); --auth-input: var(--gr-theme-input); --auth-error: var(--gr-theme-danger); padding-bottom: 62px; }
 .gr-auth:not(.gr-auth--staff) .gr-auth-brand > span { color: var(--gr-theme-gold); }
-.gr-auth .gr-auth-google { justify-content: center; gap: 12px; font-size: 14px; }
-.gr-auth-google-mark { display: block; width: 18px; height: 18px; flex: none; }
-.gr-auth-divider { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--auth-muted); font-size: 11px; }
-.gr-auth-divider::before, .gr-auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--auth-border); }
 
 /* Shared customer login and registration. Other account and staff screens keep their base styles. */
 .gr-auth.gr-boutique {
@@ -95,8 +91,7 @@
   flex: none;
   width: 45px;
   height: 45px;
-  padding: 3px;
-  border-radius: 50%;
+  border-radius: 8px;
   object-fit: contain;
   background: var(--gr-theme-media);
 }
@@ -242,17 +237,6 @@
   transform: translateY(-50%);
 }
 
-.gr-boutique .gr-auth-google {
-  gap: 10px;
-  padding-inline: 12px;
-  border-color: var(--gr-theme-border);
-  background: var(--gr-theme-surface);
-  color: var(--gr-theme-text);
-  font: 500 14px/1.4 Roboto, Arial, sans-serif;
-  box-shadow: 0 2px 8px #0000000b;
-}
-.gr-boutique .gr-auth-google:not(:disabled):hover { background: var(--gr-theme-surface-alt); filter: none; }
-.gr-boutique .gr-auth-google:not(:disabled):active { background: var(--gr-theme-surface-alt); }
 
 .gr-boutique__links {
   display: flex;

@@ -56,14 +56,12 @@ export const ROLE_MODULES: Record<
     'invoices',
     'purchases',
     'reports',
-    'assistant',
     'suppliers',
     'expenses',
   ],
 
   cashier: [
     'pos',
-    'assistant',
   ],
 
   inventory_staff: [
@@ -71,21 +69,18 @@ export const ROLE_MODULES: Record<
     'inventory',
     'purchases',
     'suppliers',
-    'assistant',
   ],
 
   sales_staff: [
     'orders',
     'products',
     'customers',
-    'assistant',
   ],
 
   accountant: [
     'invoices',
     'expenses',
     'reports',
-    'assistant',
   ],
 };
 

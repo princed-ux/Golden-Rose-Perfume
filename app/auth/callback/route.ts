@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getSupabaseConfig } from '@/src/lib/supabase/config';
 import { RECOVERY_COOKIE, resolveAuthOrigin } from '@/src/lib/customer/auth-policy';
+import { issueRecoveryProof, RECOVERY_MAX_AGE_SECONDS, recoverySigningKey } from '@/src/lib/customer/recovery-proof';
 import { employeeInviteCode } from '@/src/lib/golden-rose/employees';
 
 export async function GET(request: NextRequest) {
@@ -54,11 +55,18 @@ export async function GET(request: NextRequest) {
     }
 
     if (isRecovery) {
+      const key = recoverySigningKey();
       const { data, error } = await supabase.auth.getClaims();
       const sessionId = data?.claims.session_id;
-      if (error || !sessionId) return response;
-      response.cookies.set(RECOVERY_COOKIE, sessionId, {
-        httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/', maxAge: 900,
+      if (!key || error || typeof sessionId !== 'string') return response;
+      const identity = await supabase.auth.getUser();
+      const user = identity.data.user;
+      const proof = !identity.error && user && user.id === data?.claims.sub
+        ? issueRecoveryProof(user, sessionId, key)
+        : null;
+      if (!proof) return response;
+      response.cookies.set(RECOVERY_COOKIE, proof, {
+        httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/', maxAge: RECOVERY_MAX_AGE_SECONDS,
       });
       response.headers.set('Location', new URL('/account/reset-password', origin).toString());
     } else {

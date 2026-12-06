@@ -11,7 +11,7 @@ import {
 
 import { CustomerAccountShell } from '@/src/components/customer-account-shell';
 import { CustomerThemePreference } from '@/src/components/theme-provider';
-import { CustomerSignOut } from '@/src/components/customer-auth-form';
+import { CustomerAccountDeletion, CustomerSignOut } from '@/src/components/customer-auth-form';
 import { requireCustomer } from '@/src/lib/customer/session';
 
 export const metadata: Metadata = {
@@ -106,6 +106,7 @@ async function AccountSettings() {
                 aria-hidden="true"
               />
             </Link>
+            <CustomerAccountDeletion />
           </section>
 
           {/* THEME PREFERENCES */}

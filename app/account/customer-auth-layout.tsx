@@ -381,7 +381,7 @@ export function CustomerAuthLayout({
 
             {notice}
 
-            {/* EXISTING EMAIL AND GOOGLE AUTHENTICATION */}
+            {/* CUSTOMER EMAIL AUTHENTICATION */}
 
             <CustomerAuthForm mode={mode} />
 

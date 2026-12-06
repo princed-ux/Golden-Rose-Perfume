@@ -2,10 +2,12 @@
 
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/src/lib/supabase/server';
 import { getSupabaseConfig } from '@/src/lib/supabase/config';
+import { issueRecoveryProof, RECOVERY_MAX_AGE_SECONDS, recoverySigningKey, validRecoveryProof } from '@/src/lib/customer/recovery-proof';
 import {
-  RECOVERY_COOKIE, newPasswordError, resolveAuthOrigin, validEmail,
+  RECOVERY_CODE_PATTERN, RECOVERY_COOKIE, newPasswordError, resolveAuthOrigin, validEmail,
   type AuthResult, type CustomerAuthMode,
 } from '@/src/lib/customer/auth-policy';
 
@@ -33,33 +35,8 @@ async function callbackUrl(mode?: 'confirm' | 'recovery') {
   return url.toString();
 }
 
-export async function signInWithGoogle(): Promise<AuthResult> {
-  let destination: string;
-  try {
-    const redirectTo = await callbackUrl();
-    if (!redirectTo) return failure('Google sign-in is unavailable on this website address.');
-    const { url, publishableKey } = getSupabaseConfig();
-    const settings = await fetch(new URL('/auth/v1/settings', url), {
-      headers: { apikey: publishableKey }, cache: 'no-store', signal: AbortSignal.timeout(8_000),
-    });
-    if (!settings.ok) return failure('Google sign-in is temporarily unavailable.');
-    if ((await settings.json()).external?.google !== true) {
-      return failure('Google sign-in is not enabled for this store yet. You can continue with email.');
-    }
-    const supabase = await createClient();
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: 'google', options: { redirectTo, skipBrowserRedirect: true },
-    });
-    if (error || !data.url) return failure('Google sign-in could not be started. Try signing in with email.');
-    destination = data.url;
-  } catch {
-    return failure('Google sign-in is temporarily unavailable.');
-  }
-  redirect(destination);
-}
-
 export async function submitCustomerAuth(mode: CustomerAuthMode, _: AuthResult, form: FormData): Promise<AuthResult> {
-  if (!['login', 'register', 'forgot-password', 'reset-password'].includes(mode)) {
+  if (!['login', 'register', 'forgot-password', 'verify-recovery', 'reset-password'].includes(mode)) {
     return failure('This sign-in request is invalid.');
   }
 
@@ -99,7 +76,7 @@ export async function submitCustomerAuth(mode: CustomerAuthMode, _: AuthResult, 
           return { message: 'If a confirmation is needed, check your inbox. You can also sign in or request a password reset.' };
         }
         if (error.code === 'weak_password') return failure('Choose a stronger password.');
-        return failure('Registration could not be completed. Try again or sign in with Google.');
+        return failure('Registration could not be completed. Try again or request a password reset if you already have an account.');
       }
       if (!data.session) return { message: 'Check your inbox for the confirmation link, then sign in.' };
     } else if (mode === 'forgot-password') {
@@ -107,18 +84,42 @@ export async function submitCustomerAuth(mode: CustomerAuthMode, _: AuthResult, 
       if (!redirectTo) return failure('Password recovery is unavailable on this website address.');
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
       if (error && error.code !== 'user_not_found') {
-        return failure(error.status === 429 ? 'Wait before requesting another link.' : 'The reset email could not be requested. Try again later.');
+        return failure(error.status === 429 ? 'Wait before requesting another reset email.' : 'The reset email could not be requested. Try again later.');
       }
-      return { message: 'If an account exists for this address, check your inbox for a password reset link.' };
+      return { message: 'If an account exists for this address, check your inbox for a recovery code or reset link.' };
+    } else if (mode === 'verify-recovery') {
+      const token = field(form, 'code').trim();
+      if (!RECOVERY_CODE_PATTERN.test(token)) return failure('Enter the six-digit code from your email.');
+      const callback = await callbackUrl('recovery');
+      const key = recoverySigningKey();
+      if (!callback || !key) return failure('Password recovery is temporarily unavailable.');
+      const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'recovery' });
+      if (error?.status === 429) return failure('Too many attempts. Wait and try again.');
+      if (error || !data.session) return failure('The code is invalid or expired. Request a new reset email.');
+      const claims = await supabase.auth.getClaims();
+      const sessionId = claims.data?.claims.session_id;
+      const proof = !claims.error && typeof sessionId === 'string' && data.user && data.user.id === claims.data?.claims.sub
+        ? issueRecoveryProof(data.user, sessionId, key)
+        : null;
+      if (!proof) return failure('The reset session could not be verified. Request a new reset email.');
+      (await cookies()).set(RECOVERY_COOKIE, proof, {
+        httpOnly: true, secure: callback.startsWith('https:'), sameSite: 'lax', path: '/', maxAge: RECOVERY_MAX_AGE_SECONDS,
+      });
+      destination = '/account/reset-password';
     } else {
       const store = await cookies();
-      const { data } = await supabase.auth.getClaims();
-      const sessionId = data?.claims.session_id;
-      if (!sessionId || store.get(RECOVERY_COOKIE)?.value !== sessionId) {
-        return failure('This reset link expired. Request a new password reset email.');
+      const key = recoverySigningKey();
+      const marker = store.get(RECOVERY_COOKIE)?.value;
+      if (!key || !marker) return failure('This reset session expired. Request a new password reset email.');
+      const [claims, identity] = await Promise.all([supabase.auth.getClaims(), supabase.auth.getUser()]);
+      const sessionId = claims.data?.claims.session_id;
+      const user = identity.data.user;
+      if (claims.error || identity.error || typeof sessionId !== 'string' || !user ||
+          user.id !== claims.data?.claims.sub || !validRecoveryProof(marker, user, sessionId, key)) {
+        return failure('This reset session expired. Request a new password reset email.');
       }
       const { error } = await supabase.auth.updateUser({ password });
-      if (error) return failure(error.code === 'weak_password' ? 'Choose a stronger password.' : 'Your password could not be updated. Request a new reset link if this one expired.');
+      if (error) return failure(error.code === 'weak_password' ? 'Choose a stronger password.' : 'Your password could not be updated. Request a new reset email and try again.');
       store.delete(RECOVERY_COOKIE);
       destination = '/account/dashboard?notice=password-updated';
     }
@@ -139,4 +140,41 @@ export async function signOutCustomer(): Promise<AuthResult> {
     return failure('Sign-out could not be confirmed. Try again.');
   }
   redirect('/account/login?notice=signed-out');
+}
+
+export async function deleteCustomerAccount(_: AuthResult, form: FormData): Promise<AuthResult & { deletedId?: string }> {
+  const confirmation = field(form, 'confirmation');
+  if (confirmation !== 'DELETE MY ACCOUNT') return failure('Type DELETE MY ACCOUNT to confirm.');
+  const password = field(form, 'password');
+  if (!password || password.length > 256) return failure('Enter your current password.');
+
+  try {
+    const session = await createClient();
+    const identity = await session.auth.getUser();
+    const user = identity.data.user;
+    if (identity.error || !user?.email || !user.email_confirmed_at || user.is_anonymous) {
+      return failure('Sign in with your verified customer email before deleting your account.');
+    }
+    const { url, publishableKey } = getSupabaseConfig();
+    const verification = createSupabaseClient(url, publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { data, error } = await verification.auth.signInWithPassword({ email: user.email, password });
+    if (error?.status === 429) return failure('Too many attempts. Wait before trying again.');
+    if (error || !data.session || data.user?.id !== user.id) {
+      return failure('Your password could not be verified. Reset it by email if you need to establish a password.');
+    }
+    const result = await verification.rpc('gr_customer_delete_account', { p_confirmation: confirmation });
+    if (result.error || result.data?.deleted !== true) {
+      await verification.auth.signOut({ scope: 'local' }).catch(() => null);
+      if (result.error?.code === '42501') return failure('This account cannot be deleted through customer settings. Contact Golden Rose for help.');
+      if (result.error?.code === '55000') return failure('Golden Rose must review records attached to this account. Contact the store for help.');
+      return failure('Account deletion could not be confirmed. Contact Golden Rose if the problem continues.');
+    }
+    await session.auth.signOut({ scope: 'local' }).catch(() => null);
+    (await cookies()).delete(RECOVERY_COOKIE);
+    return { message: 'Your customer account was deleted.', deletedId: user.id };
+  } catch {
+    return failure('Account services are temporarily unavailable. Try again shortly.');
+  }
 }

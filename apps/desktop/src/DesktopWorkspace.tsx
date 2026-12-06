@@ -305,8 +305,7 @@ function validPermissionResponse(
     result.role === staff.role &&
     typeof result.wholesaleAllowed === "boolean" &&
     typeof result.dispatchAllowed === "boolean" &&
-    typeof result.invoiceAllowed === "boolean" &&
-    result.assistantAllowed === true,
+    typeof result.invoiceAllowed === "boolean",
   );
 }
 
@@ -344,8 +343,6 @@ function resolveModules(
   for (const id of ownerOnlyModules) {
     allowed.delete(id);
   }
-
-  allowed.add("assistant");
 
   return orderedIds.filter(
     id => allowed.has(id),
@@ -1545,7 +1542,9 @@ export function DesktopWorkspace({
     ? selected
     : allowed.includes(homeModules[staff.role])
       ? homeModules[staff.role]
-      : allowed[0] ?? "assistant";
+      : allowed[0];
+
+  const registerExit = allowed.includes("overview") ? "overview" : allowed.find(id => id !== "pos");
 
   const selectedModule = modules.find(
     item => item.id === active,
@@ -1648,15 +1647,7 @@ export function DesktopWorkspace({
         return;
       }
 
-      const destination =
-        staff.role === "cashier"
-          ? "assistant"
-          : allowed.includes("overview")
-            ? "overview"
-            : allowed.find(id => id !== "pos") ??
-              "assistant";
-
-      navigate(destination);
+      if (registerExit) navigate(registerExit);
 
     } catch {
       setLaunchError(
@@ -1718,16 +1709,13 @@ export function DesktopWorkspace({
     return (
       <div className="gd-pos-workspace">
         <div className="gd-pos-toolbar">
-          <button
+          {registerExit && <button
             className="gd-toolbar-button"
             onClick={leaveRegister}
           >
             <ArrowLeft size={15} />
-
-            {staff.role === "cashier"
-              ? "Workspace & Amara"
-              : "Back to workspace"}
-          </button>
+            Back to workspace
+          </button>}
 
           <span>Point of Sale</span>
 
@@ -1987,14 +1975,14 @@ export function DesktopWorkspace({
             </p>
           )}
 
-          <NativeModule
+          {active ? <NativeModule
             key={`${staff.id}:${active}`}
             active={active}
             api={api}
             staff={staff}
             allowed={allowed}
             navigate={navigate}
-          />
+          /> : <p className="gd-muted" role="status">No workspace modules are assigned to this account.</p>}
 
           {active === "staff" &&
             staff.role === "owner" && (

@@ -13,6 +13,15 @@ function readSnapshot() {
   try { return localStorage.getItem(BAG_KEY) ?? ''; } catch { return fallback; }
 }
 
+export function clearDeletedAccountBag(accountId: string) {
+  try {
+    localStorage.removeItem(BAG_KEY + ':' + accountId);
+    window.dispatchEvent(new Event(BAG_EVENT));
+  } catch {
+    // Browser storage may be disabled.
+  }
+}
+
 function writeGuestBag(lines: BagLine[]) {
   fallback = JSON.stringify(lines);
   try {

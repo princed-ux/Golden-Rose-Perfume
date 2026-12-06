@@ -34,7 +34,7 @@
   border-radius: 18px;
   outline: none;
   background: var(--gr-theme-surface);
-  box-shadow: 0 35px 100px rgba(25, 5, 15, 0.42);
+  box-shadow: var(--gr-theme-shadow);
 }
 
 .gr-checkout-panel button,
@@ -67,11 +67,7 @@
   gap: 20px;
   padding: 26px 30px 20px;
   border-bottom: 1px solid var(--gr-theme-border);
-  background: linear-gradient(
-    120deg,
-    var(--gr-theme-surface),
-    var(--gr-theme-surface)
-  );
+  background: var(--gr-theme-surface);
 }
 
 .gr-checkout-overline {
@@ -129,7 +125,7 @@
 
 .gr-checkout-progress span.active {
   color: var(--gr-theme-text);
-  background: var(--gr-theme-surface-alt);
+  background: var(--gr-theme-accent-soft);
 }
 
 .gr-checkout-progress b {
@@ -140,7 +136,7 @@
   overflow: auto;
   min-height: 0;
   padding: 22px 30px 28px;
-  scrollbar-color: var(--gr-theme-surface-alt) transparent;
+  scrollbar-color: var(--gr-theme-control-border) transparent;
 }
 
 .gr-checkout-customer {

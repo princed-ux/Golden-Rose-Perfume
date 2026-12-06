@@ -50,6 +50,7 @@ type AdminClient = NonNullable<
    ========================================================= */
 
 const allowedOrigins = new Set([
+  'golden-rose://desktop',
   'tauri://localhost',
   'http://tauri.localhost',
   'https://tauri.localhost',

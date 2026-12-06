@@ -1,4 +1,4 @@
-export type CustomerAuthMode = 'login' | 'register' | 'forgot-password' | 'reset-password';
+export type CustomerAuthMode = 'login' | 'register' | 'forgot-password' | 'verify-recovery' | 'reset-password';
 
 export interface AuthResult {
   message: string;
@@ -6,6 +6,7 @@ export interface AuthResult {
 }
 
 export const INITIAL_AUTH_RESULT: AuthResult = { message: '' };
+export const RECOVERY_CODE_PATTERN = /^[0-9]{6}$/;
 export const RECOVERY_COOKIE = 'gr-password-recovery';
 export const MIN_NEW_PASSWORD_LENGTH = 8;
 export const NEW_PASSWORD_HINT = `Use at least ${MIN_NEW_PASSWORD_LENGTH} characters.`;

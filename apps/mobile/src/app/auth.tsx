@@ -32,6 +32,7 @@ import { finishCustomerIntroduction } from '../lib/customer-entry';
 
 import { Image } from 'expo-image';
 import collectionPhoto from '../../assets/onboarding/collection.jpg';
+import goldenRoseLogo from '../../assets/brand/logo.png';
 import { createURL } from 'expo-linking';
 
 import {
@@ -68,7 +69,7 @@ import {
   useThemedStyles,
 } from '../theme/brand';
 
-type Mode = 'login' | 'register' | 'recover' | 'reset';
+type Mode = 'login' | 'register' | 'recover' | 'verify' | 'reset';
 
 function destination(value: unknown) {
   switch (value) {
@@ -125,6 +126,8 @@ export default function AuthenticationScreen() {
   const [email, setEmail] =
     useState('');
 
+  const [recoveryCode, setRecoveryCode] = useState('');
+
   const [password, setPassword] =
     useState('');
 
@@ -150,8 +153,10 @@ export default function AuthenticationScreen() {
 
   const registering = mode === 'register';
   const recovering = mode === 'recover';
+  const verifying = mode === 'verify';
   const resetting = mode === 'reset';
-  const [verifiedRecovery, setVerifiedRecovery] = useState(false);
+  const [recoverySession, setRecoverySession] = useState<{ accessToken: string; expires: number } | null>(null);
+  const verifiedRecovery = recoverySession !== null;
   const handledCode = useRef('');
   const requestInFlight = useRef(false);
   const { code, error_code: linkError, mode: linkMode } = params;
@@ -172,8 +177,8 @@ export default function AuthenticationScreen() {
       if (linkMode === 'reset' && !isRecovery) {
         throw new Error('This link cannot be used to reset a password.');
       }
-      if (isRecovery) {
-        setVerifiedRecovery(true);
+      if (isRecovery && recoveryToken) {
+        setRecoverySession({ accessToken: recoveryToken, expires: Date.now() + 900_000 });
         setMode('reset');
       } else {
         setMessage('Your email address is verified.');
@@ -204,6 +209,8 @@ export default function AuthenticationScreen() {
   function changeMode(next: Mode) {
     if (busy) return;
     setMode(next);
+    setRecoverySession(null);
+    setRecoveryCode('');
     setPassword('');
     setConfirmation('');
     setVisible(false);
@@ -236,12 +243,16 @@ export default function AuthenticationScreen() {
       return;
     }
 
-    if (!recovering && !password) {
+    if (!recovering && !verifying && !password) {
       setError('Enter your password.');
       return;
     }
 
-    if (resetting && !verifiedRecovery) return;
+    if (resetting && !recoverySession) return;
+    if (verifying && !/^[0-9]{6}$/.test(recoveryCode)) {
+      setError('Enter the six-digit code from your email.');
+      return;
+    }
 
     if (registering || resetting) {
       if (registering && name.length < 2) {
@@ -274,15 +285,34 @@ export default function AuthenticationScreen() {
       if (recovering) {
         const redirectTo = createURL('auth', { queryParams: { mode: 'reset' } });
         const { error } = await customer.client.auth.resetPasswordForEmail(address, { redirectTo });
-        if (error) throw error;
-        setMessage('If an account exists for this address, open the reset link from your email on this device.');
+        if (error && error.code !== 'user_not_found') throw error;
+        setMode('verify');
+        setMessage('If an account exists, enter the recovery code or open the reset link from your email.');
+        return;
+      }
+
+      if (verifying) {
+        const { data, error } = await customer.client.auth.verifyOtp({ email: address, token: recoveryCode, type: 'recovery' });
+        if (error || !data.session) {
+          setError(error?.status === 429 ? 'Too many attempts. Wait and try again.' : 'The code is invalid or expired. Request a new recovery email.');
+          return;
+        }
+        setRecoverySession({ accessToken: data.session.access_token, expires: Date.now() + 900_000 });
+        setRecoveryCode('');
+        setMode('reset');
         return;
       }
 
       if (resetting) {
+        const { data } = await customer.client.auth.getSession();
+        if (!recoverySession || recoverySession.expires <= Date.now() || data.session?.access_token !== recoverySession.accessToken) {
+          setRecoverySession(null);
+          setError('This recovery session expired. Request a new recovery email.');
+          return;
+        }
         const { error } = await customer.client.auth.updateUser({ password });
         if (error) throw error;
-        setVerifiedRecovery(false);
+        setRecoverySession(null);
         setPassword('');
         setConfirmation('');
         setMode('login');
@@ -449,17 +479,15 @@ export default function AuthenticationScreen() {
 
             <View style={styles.form}>
               <View style={styles.brandArea}>
-                <Text style={styles.brand}>
-                  Golden Rose
-                </Text>
-
-                <Text style={styles.brandCaption}>
-                  PERFUME
-                </Text>
+                <Image source={goldenRoseLogo} alt="" style={styles.brandLogo} contentFit="contain" accessible={false} />
+                <View style={styles.brandWordmark}>
+                  <Text style={styles.brand}>Golden Rose</Text>
+                  <Text style={styles.brandCaption}>PERFUME</Text>
+                </View>
               </View>
 
               {customer.ready &&
-              customer.user && !recovering && !resetting ? (
+              customer.user && !recovering && !verifying && !resetting ? (
                 <>
                   <Text style={styles.title}>
                     {customer.firstName
@@ -487,11 +515,11 @@ export default function AuthenticationScreen() {
 
                       style={styles.title}
                     >
-                      {resetting ? 'Choose a new password' : recovering ? 'Reset your password' : registering ? 'Create your account' : 'Welcome back'}
+                      {resetting ? 'Choose a new password' : verifying ? 'Verify your code' : recovering ? 'Reset your password' : registering ? 'Create your account' : 'Welcome back'}
                     </Text>
 
                     <Text style={ui.muted}>
-                      {resetting ? 'Use the verified email link to create a new password.' : recovering ? 'Enter your email to request a secure reset link.' : registering ? 'Your personal fragrance experience begins here.' : 'Sign in to continue shopping.'}
+                      {resetting ? 'Your recovery session is verified. Choose a new password.' : verifying ? 'Enter the six-digit code from your email.' : recovering ? 'Request a recovery code or password reset link.' : registering ? 'Your personal fragrance experience begins here.' : 'Sign in to continue shopping.'}
                     </Text>
                   </View>
 
@@ -551,7 +579,14 @@ export default function AuthenticationScreen() {
                     />
                   </View> : null}
 
-                  {!recovering && (!resetting || verifiedRecovery) ? <View style={styles.field}>
+                  {verifying ? <View style={styles.field}>
+                    <Text style={styles.label}>Recovery code</Text>
+                    <TextInput value={recoveryCode} onChangeText={setRecoveryCode} style={ui.input}
+                      accessibilityLabel="Recovery code" keyboardType="number-pad" maxLength={6}
+                      autoComplete="one-time-code" textContentType="oneTimeCode" editable={!busy} />
+                  </View> : null}
+
+                  {!recovering && !verifying && (!resetting || verifiedRecovery) ? <View style={styles.field}>
                     <Text style={styles.label}>
                       Password
                     </Text>
@@ -722,7 +757,7 @@ export default function AuthenticationScreen() {
                     <Text style={styles.submitText}>
                       {busy
                         ? 'Please wait...'
-                        : resetting ? 'Update password' : recovering ? 'Send reset link' : registering ? 'Create account' : 'Sign in'}
+                        : resetting ? 'Update password' : verifying ? 'Verify code' : recovering ? 'Send recovery email' : registering ? 'Create account' : 'Sign in'}
                     </Text>
 
                     {busy ? <ActivityIndicator color="#FFFFFF" /> : <ArrowRight size={19} color="#FFFFFF" />}
@@ -731,19 +766,25 @@ export default function AuthenticationScreen() {
                   <Pressable
                     accessibilityRole="button"
                     disabled={busy}
-                    onPress={() => changeMode(registering || recovering || resetting ? 'login' : 'register')}
+                    onPress={() => changeMode(registering || recovering || verifying || resetting ? 'login' : 'register')}
                     style={styles.switchMode}
                   >
                     <Text style={styles.link}>
-                      {recovering || resetting ? 'Back to sign in' : registering
+                      {recovering || verifying || resetting ? 'Back to sign in' : registering
                         ? 'Already have an account? Sign in'
                         : 'New to Golden Rose? Create an account'}
                     </Text>
                   </Pressable>
 
-                  {mode === 'login' || (resetting && !verifiedRecovery) ? (
+                  {recovering ? (
+                    <Pressable accessibilityRole="button" disabled={busy} onPress={() => changeMode('verify')} style={styles.switchMode}>
+                      <Text style={styles.link}>I have a recovery code</Text>
+                    </Pressable>
+                  ) : null}
+
+                  {mode === 'login' || verifying || (resetting && !verifiedRecovery) ? (
                     <Pressable accessibilityRole="button" disabled={busy} onPress={() => changeMode('recover')} style={styles.switchMode}>
-                      <Text style={styles.link}>{resetting ? 'Request a new reset link' : 'Forgot password?'}</Text>
+                      <Text style={styles.link}>{resetting || verifying ? 'Request a new recovery email' : 'Forgot password?'}</Text>
                     </Pressable>
                   ) : null}
 
@@ -861,9 +902,24 @@ const baseStyles = StyleSheet.create({
   },
 
   brandArea: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: 12,
+  },
+
+  brandLogo: {
+    width: 58,
+    height: 65,
+    borderRadius: 7,
+  },
+
+  brandWordmark: {
+    minWidth: 0,
     alignItems: 'center',
     gap: 5,
-    paddingVertical: 20,
   },
 
   brand: {
@@ -871,6 +927,7 @@ const baseStyles = StyleSheet.create({
     fontSize: 33,
     fontWeight: '700',
     color: colors.goldDark,
+    textAlign: 'center',
   },
 
   brandCaption: {

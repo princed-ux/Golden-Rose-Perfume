@@ -4,12 +4,90 @@
   screen,
   ipcMain,
   shell,
+  net,
+  protocol,
+  session,
 } = require("electron");
 
 const path = require("node:path");
+const { readFileSync } = require("node:fs");
+const { pathToFileURL } = require("node:url");
 
-const APP_URL = "http://127.0.0.1:1420/";
-const APP_ORIGIN = new URL(APP_URL).origin;
+const PROJECT_ORIGIN = "https://eixbmsethgrtezhdmgsh.supabase.co";
+const DISPLAY_PARTITION = "golden-rose-customer-screen";
+const DIST = path.join(__dirname, "..", "dist");
+const APP_SCHEME = "golden-rose";
+const APP_URL = app.isPackaged ? APP_SCHEME + "://desktop/" : "http://127.0.0.1:1420/";
+const appLocation = new URL(APP_URL);
+const workspaceOrigin = app.isPackaged
+  ? new URL(JSON.parse(readFileSync(path.join(DIST, "release-config.json"), "utf8")).workspaceOrigin).origin
+  : null;
+
+if (app.isPackaged) {
+  protocol.registerSchemesAsPrivileged([
+    { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  ]);
+}
+
+function isAppUrl(url) {
+  return url.protocol === appLocation.protocol && url.host === appLocation.host && !url.username && !url.password;
+}
+
+function openWorkspaceLink(value) {
+  try {
+    const target = new URL(value);
+    const allowedOrigin = app.isPackaged
+      ? target.origin === workspaceOrigin
+      : target.protocol === "https:" || target.origin === "http://localhost:3000";
+    if (allowedOrigin && !target.username && !target.password &&
+      (target.pathname === "/workspace" || target.pathname.startsWith("/workspace/"))) {
+      void shell.openExternal(target.href).catch(console.error);
+    }
+  } catch {
+    // Invalid URLs have no navigation privileges.
+  }
+}
+
+function configureSession(targetSession, customerDisplay = false) {
+  targetSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  targetSession.setPermissionCheckHandler(() => false);
+  if (!app.isPackaged) return;
+
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: " + PROJECT_ORIGIN,
+    "connect-src 'self'" + (customerDisplay ? "" : " " + PROJECT_ORIGIN + " " + PROJECT_ORIGIN.replace("https:", "wss:") + " " + workspaceOrigin),
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+  targetSession.protocol.handle(APP_SCHEME, async request => {
+    try {
+      const url = new URL(request.url);
+      const resource = decodeURIComponent(url.pathname);
+      if (!isAppUrl(url) || !["GET", "HEAD"].includes(request.method) ||
+        resource.includes("\\") || resource.includes("\0")) {
+        return new Response(null, { status: 403 });
+      }
+      const file = path.resolve(DIST, "." + (resource === "/" ? "/index.html" : resource));
+      const relative = path.relative(DIST, file);
+      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+        return new Response(null, { status: 403 });
+      }
+      const asset = await net.fetch(pathToFileURL(file).href);
+      const headers = new Headers(asset.headers);
+      headers.set("Content-Security-Policy", csp);
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(request.method === "HEAD" ? null : asset.body, { status: asset.status, headers });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+  });
+}
 
 const PRELOAD = path.join(
   __dirname,
@@ -230,7 +308,7 @@ async function openCustomerWindow(
         "--golden-rose-customer-display",
       ],
 
-      partition: "golden-rose-customer-screen",
+      partition: DISPLAY_PARTITION,
 
       nodeIntegration: false,
       contextIsolation: true,
@@ -439,9 +517,7 @@ async function createWindow() {
 
   window.webContents.setWindowOpenHandler(
     ({ url }) => {
-      if (url.startsWith("https://")) {
-        void shell.openExternal(url);
-      }
+      openWorkspaceLink(url);
 
       return { action: "deny" };
     },
@@ -454,7 +530,7 @@ async function createWindow() {
         const target = new URL(url);
 
         if (
-          target.origin === APP_ORIGIN &&
+          isAppUrl(target) &&
           target.pathname === "/" &&
           !target.searchParams.has(
             "customer-display",
@@ -465,9 +541,7 @@ async function createWindow() {
 
         event.preventDefault();
 
-        if (target.protocol === "https:") {
-          void shell.openExternal(target.href);
-        }
+        openWorkspaceLink(target.href);
 
       } catch {
         event.preventDefault();
@@ -516,6 +590,8 @@ async function createWindow() {
    ========================================== */
 
 app.whenReady().then(async () => {
+  configureSession(session.defaultSession);
+  configureSession(session.fromPartition(DISPLAY_PARTITION), true);
   await createWindow();
 
   for (const event of [

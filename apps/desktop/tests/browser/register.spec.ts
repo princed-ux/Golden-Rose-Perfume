@@ -34,7 +34,7 @@ test("cashier register handles scanning, independent quantities, cash, receipt a
     "1",
   );
   await page.getByRole("button", { name: /^Checkout/ }).click();
-  await page.getByLabel("Total discount (₦)").fill("100");
+  await page.getByLabel("Discount (₦)", { exact: true }).fill("100");
   await page.getByRole("button", { name: "Cash payment", exact: true }).click();
   await page.getByRole("button", { name: "Exact cash" }).click();
   await page.getByRole("button", { name: "Confirm cash payment" }).click();
@@ -126,7 +126,7 @@ test("rapid repeated HID scans and keyboard shortcuts preserve independent baske
   await page.keyboard.press("F6");
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Recall", exact: true })
+    .getByRole("button", { name: "Recall sale", exact: true })
     .click();
   await expect(
     page.getByLabel("Quantity for " + products[23].name),
@@ -230,7 +230,7 @@ test("cashier can hold, recall, calculate and keep a 21-line basket usable", asy
   await page.getByRole("button", { name: /^Recall/ }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Recall", exact: true })
+    .getByRole("button", { name: "Recall sale", exact: true })
     .click();
   await expect(page.locator(".basket-line")).toHaveCount(21);
   await page.getByRole("button", { name: "Calculator", exact: true }).click();
@@ -394,6 +394,7 @@ for (const [role, heading] of [
       name: "Authorized modules",
     });
     await expect(navigation).toBeVisible();
+    await expect(navigation.getByRole("button", { name: "Amara", exact: true })).toHaveCount(0);
     if (role !== "manager")
       await expect(
         navigation.getByRole("button", { name: "Point of Sale", exact: true }),

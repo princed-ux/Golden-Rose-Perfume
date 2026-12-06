@@ -548,8 +548,8 @@ async function readConversation(
       .select('*')
       .eq('user_id', scope.userId)
       .eq('id', id)
-      .single()
-      .abortSignal(signal),
+      .abortSignal(signal)
+      .single(),
   );
 
   if (result.error || !result.data) {
@@ -574,8 +574,8 @@ async function readPreference(
       .from(MEMORY_TABLE)
       .select('preferred_style')
       .eq('user_id', scope.userId)
-      .maybeSingle()
-      .abortSignal(signal),
+      .abortSignal(signal)
+      .maybeSingle(),
   );
 
   if (result.error) {
@@ -609,8 +609,8 @@ async function writePreference(
         .update(values)
         .eq('user_id', scope.userId)
         .select('user_id')
-        .maybeSingle()
-        .abortSignal(signal),
+        .abortSignal(signal)
+        .maybeSingle(),
     );
 
   const first = await update();
@@ -695,8 +695,8 @@ async function persistConversation(
           revision: 1,
         })
         .select('*')
-        .single()
-        .abortSignal(signal),
+        .abortSignal(signal)
+        .single(),
     );
 
     if (result.error || !result.data) {
@@ -728,8 +728,8 @@ async function persistConversation(
       .eq('id', previous.id)
       .eq('revision', previous.revision)
       .select('*')
-      .maybeSingle()
-      .abortSignal(signal),
+      .abortSignal(signal)
+      .maybeSingle(),
   );
 
   if (result.error) {
@@ -757,7 +757,7 @@ async function persistConversation(
 async function requestAmara(
   scope: Scope,
   question: string,
-  state: AmaraState,
+  conversation: Conversation,
   signal: AbortSignal,
 ) {
   if (
@@ -793,7 +793,9 @@ async function requestAmara(
 
       body: JSON.stringify({
         question,
-        state,
+        conversationId: conversation.id,
+        revision: conversation.revision,
+        state: conversation.conversation_state,
       }),
 
       signal,
@@ -917,6 +919,9 @@ export function useAmaraSession(
 
   const [ready, setReady] =
     useState(false);
+  const [viewScope, setViewScope] = useState(scope);
+  const ownView = viewScope.client === client && viewScope.userId === userId &&
+    viewScope.publishableKey === publishableKey;
 
   function assign(
     conversation: Conversation | null,
@@ -946,21 +951,25 @@ export function useAmaraSession(
     current.current = null;
     remembered.current = null;
 
-    setHistory([]);
-    setNextOffset(null);
-    setActive(null);
-    setState(emptyState());
-    setPreferredStyle(null);
-    setLoading(true);
-    setBusy(false);
-    setReady(false);
-    setError('');
-    setMemoryWarning('');
+    preferences.current = emptyState();
 
     const valid = () =>
       generation.current === id;
 
     async function restore() {
+      await Promise.resolve();
+      if (!valid()) return;
+      setViewScope(initialScope);
+      setHistory([]);
+      setNextOffset(null);
+      setActive(null);
+      setState(emptyState());
+      setPreferredStyle(null);
+      setLoading(true);
+      setBusy(false);
+      setReady(false);
+      setError('');
+      setMemoryWarning('');
       try {
         const results =
           await Promise.allSettled([
@@ -1032,7 +1041,7 @@ export function useAmaraSession(
     void restore();
 
     return () => {
-      generation.current++;
+      generation.current = id + 1;
 
       request.current?.abort();
 
@@ -1051,7 +1060,7 @@ export function useAmaraSession(
       valid: () => boolean,
     ) => Promise<T>,
   ): Promise<T | undefined> {
-    if (lock.current) return;
+    if (!ownView || lock.current) return;
 
     lock.current = true;
 
@@ -1188,8 +1197,8 @@ export function useAmaraSession(
           .eq('user_id', userId)
           .eq('id', id)
           .select('id')
-          .maybeSingle()
-          .abortSignal(signal),
+          .abortSignal(signal)
+          .maybeSingle(),
       );
 
       if (result.error || !result.data) {
@@ -1356,7 +1365,7 @@ export function useAmaraSession(
           await requestAmara(
             scope,
             question,
-            saved.conversation_state,
+            saved,
             controller.signal,
           );
 
@@ -1444,7 +1453,7 @@ export function useAmaraSession(
   }
 
   const messages =
-    active?.messages ?? [];
+    ownView ? active?.messages ?? [] : [];
 
   const last =
     messages[messages.length - 1];
@@ -1461,19 +1470,19 @@ export function useAmaraSession(
         : null;
 
   return {
-    active,
+    active: ownView ? active : null,
     messages,
-    history,
-    state,
-    preferredStyle,
+    history: ownView ? history : [],
+    state: ownView ? state : emptyState(),
+    preferredStyle: ownView ? preferredStyle : null,
 
-    loading,
-    busy,
-    ready,
-    error,
-    memoryWarning,
+    loading: !ownView || loading,
+    busy: ownView && busy,
+    ready: ownView && ready,
+    error: ownView ? error : '',
+    memoryWarning: ownView ? memoryWarning : '',
 
-    hasMore: nextOffset !== null,
+    hasMore: ownView && nextOffset !== null,
 
     retryQuestion,
 

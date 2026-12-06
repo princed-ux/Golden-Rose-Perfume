@@ -48,6 +48,11 @@ export async function PublicHelpLayout({
               <Link href="/faq">Frequently asked questions</Link>
               <Link href="/contact">Contact us</Link>
               <Link href="/cart">Shopping bag</Link>
+              <Link href="/legal#privacy">Privacy</Link>
+              <Link href="/legal#terms">Terms</Link>
+              <Link href="/legal/shipping">Shipping and delivery</Link>
+              <Link href="/legal/returns">Returns and refunds</Link>
+              <Link href="/legal/account-deletion">Account deletion</Link>
             </nav>
 
             <div className="gr-help__footer-contact">

@@ -252,13 +252,11 @@ describe("Staff and server authorization", () => {
     };
   }
 
-  it("cashier has POS and Amara access while owner retains the shared module permissions", () => {
-    expect(ROLE_MODULES.cashier).toEqual([
-      "pos",
-      "assistant",
-    ]);
+  it("reserves business Amara for owners and keeps cashier access focused on POS", () => {
+    expect(ROLE_MODULES.cashier).toEqual(["pos"]);
 
     expect(ROLE_MODULES.owner).toContain("staff");
+    expect(ROLE_MODULES.owner).toContain("assistant");
 
     expect(ROLE_MODULES.inventory_staff).not.toContain(
       "pos",
