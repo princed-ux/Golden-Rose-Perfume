@@ -11,8 +11,10 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -29,19 +31,19 @@ import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ArrowRight,
-  BriefcaseBusiness,
+  History,
+  Plus,
+  X,
+  Send,
   Heart,
   House,
-  ImageOff,
   LayoutGrid,
-  Leaf,
-  Plus,
-  RotateCcw,
-  Send,
   ShoppingBag,
-  Tag,
   UserRound,
-  Waves,
+  ImageOff,
+  RotateCcw,
+  MessageCircle,
+  Trash2,
   ExternalLink,
 } from 'lucide-react-native';
 
@@ -60,114 +62,36 @@ import { useCustomerSession } from
   '../lib/customer-auth';
 
 import {
-  formatPrice,
+  useAmaraSession,
+  formatAmaraPrice,
+  type AmaraProduct,
+  type AmaraMessage,
+} from '../lib/amara-session';
+
+import {
   typography,
   usePalette,
 } from '../theme/brand';
-
-/* =====================================================
-   GOLDEN ROSE PERFUME
-   AMARA — PERSONAL FRAGRANCE CONSULTANT
-===================================================== */
-
-const PROJECT_URL =
-  'https://eixbmsethgrtezhdmgsh.supabase.co';
-
-const ENDPOINT =
-  `${PROJECT_URL}/functions/v1/amara-customer-preview`;
-
-const IMAGE_PREFIX =
-  `${PROJECT_URL}/storage/v1/object/public/golden-rose-products/`;
-
-const WEBSITE =
-  'https://golden-rose-perfume.vercel.app';
-
-const MAX_LENGTH = 500;
-
-const MAX_MESSAGES = 80;
-
-const TIMEOUT = 40000;
-
-const UUID =
-  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-const SCENT_STYLES = [
-  'woody',
-  'floral',
-  'fresh',
-  'sweet',
-  'fruity',
-  'musk',
-  'amber',
-] as const;
-
-type ScentStyle =
-  typeof SCENT_STYLES[number];
-
-type ConversationState = {
-  style: ScentStyle | null;
-  budgetMinor: number | null;
-  pending: boolean;
-  exclusion: boolean;
-};
-
-type Recommendation = {
-  id: string;
-  name: string;
-  reason: string;
-  imageUrl: string | null;
-  priceMinor: number | null;
-};
-
-type ChatMessage = {
-  id: number;
-  role: 'customer' | 'amara';
-  text: string;
-  recommendations: Recommendation[];
-  sources: string[];
-};
-
-type AssistantResponse = {
-  answer: string;
-  route: string;
-  state: ConversationState;
-  recommendations: Recommendation[];
-  sources: string[];
-};
 
 type CustomerClient = NonNullable<
   ReturnType<typeof useCustomerSession>['client']
 >;
 
-const EMPTY_STATE: ConversationState = {
-  style: null,
-  budgetMinor: null,
-  pending: false,
-  exclusion: false,
-};
+type Session = ReturnType<
+  typeof useAmaraSession
+>;
 
-const QUICK_REPLIES = [
-  {
-    label: 'Under ₦20,000',
-    question: 'Under ₦20,000',
-    Icon: Tag,
-  },
-  {
-    label: 'Woody',
-    question: 'I prefer woody fragrances',
-    Icon: Leaf,
-  },
-  {
-    label: 'Fresh',
-    question: 'I prefer fresh fragrances',
-    Icon: Waves,
-  },
-  {
-    label: 'For work',
-    question: 'Recommend a fragrance for work',
-    Icon: BriefcaseBusiness,
-  },
-] as const;
+const WELCOME =
+  "Hi! I'm Amara, your personal fragrance consultant. " +
+  "Tell me what you enjoy, where you'll be wearing your fragrance, " +
+  "or how much you would like to spend. We'll find something that feels like you.";
+
+const SUGGESTIONS = [
+  'Find a fragrance for work',
+  'Between ₦10,000 and ₦20,000',
+  'I prefer woody fragrances',
+  'Help me choose a perfume',
+];
 
 const NAVIGATION = [
   { label: 'Home', path: '/', Icon: House },
@@ -178,215 +102,53 @@ const NAVIGATION = [
 ] as const;
 
 /* =====================================================
-   RESPONSE VALIDATION
+   SHARED CUSTOMER NAVIGATION
 ===================================================== */
 
-function isRecord(
-  value: unknown,
-): value is Record<string, unknown> {
+function Navigation() {
+  const router = useRouter();
+  const palette = usePalette();
+
   return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value)
+    <View
+      style={[
+        styles.navigation,
+        {
+          backgroundColor: palette.surface,
+          borderTopColor: palette.border,
+        },
+      ]}
+    >
+      {NAVIGATION.map(({ label, path, Icon }) => (
+        <Pressable
+          key={path}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          onPress={() => router.replace(path)}
+          style={styles.navItem}
+        >
+          <Icon
+            size={22}
+            color={palette.secondary}
+            strokeWidth={1.7}
+          />
+
+          <Text
+            style={[
+              styles.navLabel,
+              { color: palette.secondary },
+            ]}
+          >
+            {label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
   );
-}
-
-function isMoney(
-  value: unknown,
-): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isSafeInteger(value) &&
-    value >= 0
-  );
-}
-
-function isScentStyle(
-  value: unknown,
-): value is ScentStyle {
-  return SCENT_STYLES.some(
-    style => style === value,
-  );
-}
-
-function validImage(
-  value: unknown,
-): value is string {
-  return (
-    typeof value === 'string' &&
-    value.startsWith(IMAGE_PREFIX) &&
-    value.length <= 1500 &&
-    !value.includes('..') &&
-    !value.includes('\\')
-  );
-}
-
-function initialMessage(): ChatMessage {
-  return {
-    id: 0,
-    role: 'amara',
-
-    text:
-      "Welcome to Golden Rose! I'm Amara, your fragrance assistant.\n\n" +
-      'I can help you discover fragrances, explore perfume notes, ' +
-      'find thoughtful gifts and get store information. ' +
-      'What are you looking for today?',
-
-    recommendations: [],
-    sources: [],
-  };
-}
-
-function parseResponse(
-  value: unknown,
-): AssistantResponse {
-  if (
-    !isRecord(value) ||
-    value.ok !== true ||
-    typeof value.answer !== 'string' ||
-    !value.answer.trim() ||
-    value.answer.length > 5000 ||
-    !isRecord(value.state) ||
-    !Array.isArray(value.recommendations)
-  ) {
-    throw new Error(
-      'Unable to verify the assistant response.',
-    );
-  }
-
-  const rawState = value.state;
-
-  if (
-    rawState.budgetMinor !== null &&
-    !isMoney(rawState.budgetMinor)
-  ) {
-    throw new Error(
-      'Unable to verify your shopping budget.',
-    );
-  }
-
-  const state: ConversationState = {
-    style: isScentStyle(rawState.style)
-      ? rawState.style
-      : null,
-
-    budgetMinor: isMoney(rawState.budgetMinor)
-      ? rawState.budgetMinor
-      : null,
-
-    pending: rawState.pending === true,
-
-    exclusion: rawState.exclusion === true,
-  };
-
-  const recommendations: Recommendation[] = [];
-
-  const seen = new Set<string>();
-
-  for (const item of value.recommendations) {
-    if (
-      !isRecord(item) ||
-      typeof item.id !== 'string' ||
-      !UUID.test(item.id) ||
-      seen.has(item.id) ||
-      typeof item.name !== 'string' ||
-      typeof item.reason !== 'string'
-    ) {
-      continue;
-    }
-
-    seen.add(item.id);
-
-    recommendations.push({
-      id: item.id,
-
-      name: item.name.slice(0, 180),
-
-      reason: item.reason.slice(0, 500),
-
-      imageUrl: validImage(item.imageUrl)
-        ? item.imageUrl
-        : null,
-
-      priceMinor:
-        item.currency === 'NGN' &&
-        isMoney(item.priceMinor)
-          ? item.priceMinor
-          : null,
-    });
-
-    if (recommendations.length === 4) {
-      break;
-    }
-  }
-
-  const sources = Array.isArray(value.sources)
-    ? Array.from(
-        new Set(
-          value.sources.filter(
-            (source): source is string =>
-              typeof source === 'string' &&
-              (
-                source === WEBSITE ||
-                source.startsWith(`${WEBSITE}/`)
-              ),
-          ),
-        ),
-      ).slice(0, 5)
-    : [];
-
-  return {
-    answer: value.answer,
-
-    route: typeof value.route === 'string'
-      ? value.route
-      : 'answer',
-
-    state,
-    recommendations,
-    sources,
-  };
-}
-
-function sourceLabel(source: string) {
-  if (source.endsWith('/about')) {
-    return 'About Golden Rose';
-  }
-
-  if (source.endsWith('/contact')) {
-    return 'Contact our team';
-  }
-
-  if (source.endsWith('/faq')) {
-    return 'Help and frequently asked questions';
-  }
-
-  if (source.endsWith('/shop')) {
-    return 'Explore the collection';
-  }
-
-  return 'Golden Rose website';
-}
-
-function requestError(status: number) {
-  switch (status) {
-    case 400:
-      return 'Please enter a valid question.';
-
-    case 401:
-    case 403:
-      return 'Your session needs refreshing. Please sign in again.';
-
-    case 429:
-      return 'Too many requests were sent in a short period. Please try again in a minute.';
-
-    default:
-      return 'I could not complete that request. Your conversation is still here.';
-  }
 }
 
 /* =====================================================
-   ANIMATED AMARA TYPING INDICATOR
+   ANIMATED RESPONSE INDICATOR
 ===================================================== */
 
 function TypingIndicator() {
@@ -398,7 +160,7 @@ function TypingIndicator() {
     new Animated.Value(0.35),
   ]).current;
 
-  const [reduceMotion, setReduceMotion] =
+  const [reduced, setReduced] =
     useState(false);
 
   useEffect(() => {
@@ -407,14 +169,14 @@ function TypingIndicator() {
     void AccessibilityInfo
       .isReduceMotionEnabled()
       .then(value => {
-        if (mounted) setReduceMotion(value);
+        if (mounted) setReduced(value);
       })
       .catch(() => {});
 
     const subscription =
       AccessibilityInfo.addEventListener(
         'reduceMotionChanged',
-        setReduceMotion,
+        setReduced,
       );
 
     return () => {
@@ -424,38 +186,38 @@ function TypingIndicator() {
   }, []);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (reduced) {
       dots.forEach(dot => dot.setValue(1));
       return;
     }
 
-    const nativeDriver =
+    const native =
       Platform.OS !== 'web';
 
-    const animations = dots.map(
-      (dot, index) => Animated.sequence([
-        Animated.delay(index * 140),
-
-        Animated.timing(dot, {
-          toValue: 1,
-          duration: 260,
-          useNativeDriver: nativeDriver,
-          isInteraction: false,
-        }),
-
-        Animated.timing(dot, {
-          toValue: 0.35,
-          duration: 260,
-          useNativeDriver: nativeDriver,
-          isInteraction: false,
-        }),
-
-        Animated.delay((2 - index) * 140),
-      ]),
-    );
-
     const animation = Animated.loop(
-      Animated.parallel(animations),
+      Animated.parallel(
+        dots.map((dot, index) =>
+          Animated.sequence([
+            Animated.delay(index * 130),
+
+            Animated.timing(dot, {
+              toValue: 1,
+              duration: 250,
+              useNativeDriver: native,
+              isInteraction: false,
+            }),
+
+            Animated.timing(dot, {
+              toValue: 0.35,
+              duration: 250,
+              useNativeDriver: native,
+              isInteraction: false,
+            }),
+
+            Animated.delay((2 - index) * 130),
+          ]),
+        ),
+      ),
     );
 
     animation.start();
@@ -468,22 +230,22 @@ function TypingIndicator() {
         dot.setValue(0.35);
       });
     };
-  }, [dots, reduceMotion]);
+  }, [dots, reduced]);
 
   return (
     <View
-      accessibilityLabel="Amara is preparing a response"
+      style={styles.assistantRow}
       accessibilityLiveRegion="polite"
-      style={styles.typingRow}
+      accessibilityLabel="Amara is preparing a response"
     >
-      <AmaraAvatar size={38} />
+      <AmaraAvatar size={36} />
 
-      <View style={styles.typingContent}>
+      <View style={styles.assistantBody}>
         <View
           style={[
             styles.typingBubble,
             {
-              backgroundColor: palette.cream,
+              backgroundColor: palette.surface,
               borderColor: palette.border,
             },
           ]}
@@ -492,21 +254,17 @@ function TypingIndicator() {
             <Animated.View
               key={index}
               style={[
-                styles.typingDot,
+                styles.dot,
                 {
                   backgroundColor: palette.goldDark,
-
                   opacity: dot,
-
-                  transform: [
-                    {
-                      scale: dot.interpolate({
-                        inputRange: [0.35, 1],
-                        outputRange: [0.8, 1.2],
-                        extrapolate: 'clamp',
-                      }),
-                    },
-                  ],
+                  transform: [{
+                    scale: dot.interpolate({
+                      inputRange: [0.35, 1],
+                      outputRange: [0.8, 1.2],
+                      extrapolate: 'clamp',
+                    }),
+                  }],
                 },
               ]}
             />
@@ -515,10 +273,8 @@ function TypingIndicator() {
 
         <Text
           style={[
-            styles.typingLabel,
-            {
-              color: palette.secondary,
-            },
+            styles.caption,
+            { color: palette.secondary },
           ]}
         >
           Preparing your response…
@@ -529,13 +285,13 @@ function TypingIndicator() {
 }
 
 /* =====================================================
-   REAL CATALOGUE PRODUCT CARDS
+   CATALOGUE PRODUCT CARD
 ===================================================== */
 
-function RecommendationCard({
+function ProductCard({
   product,
 }: {
-  product: Recommendation;
+  product: AmaraProduct;
 }) {
   const router = useRouter();
   const palette = usePalette();
@@ -546,9 +302,8 @@ function RecommendationCard({
     ),
   );
 
-  const toggleWishlist = useShop(
-    state => state.toggleWishlist,
-  );
+  const toggleWishlist =
+    useShop(state => state.toggleWishlist);
 
   const [imageFailed, setImageFailed] =
     useState(false);
@@ -556,10 +311,10 @@ function RecommendationCard({
   const [saving, setSaving] =
     useState(false);
 
-  const [saveError, setSaveError] =
+  const [error, setError] =
     useState('');
 
-  const activeSave =
+  const request =
     useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -568,39 +323,35 @@ function RecommendationCard({
 
   useEffect(() => {
     return () => {
-      activeSave.current?.abort();
-      activeSave.current = null;
+      request.current?.abort();
+      request.current = null;
     };
   }, []);
 
   function openProduct() {
     router.push({
       pathname: '/shop/[product]',
-
       params: {
         product: product.id,
       },
     });
   }
 
-  async function saveProduct() {
-    if (activeSave.current) return;
+  async function save() {
+    if (request.current) return;
 
     const controller =
       new AbortController();
 
-    activeSave.current = controller;
+    request.current = controller;
+
+    setSaving(true);
+    setError('');
 
     const timeout = setTimeout(
       () => controller.abort(),
       12000,
     );
-
-    const current = () =>
-      activeSave.current === controller;
-
-    setSaving(true);
-    setSaveError('');
 
     try {
       const verified =
@@ -612,7 +363,11 @@ function RecommendationCard({
           controller.signal,
         );
 
-      if (!current()) return;
+      if (
+        request.current !== controller
+      ) {
+        return;
+      }
 
       if (
         controller.signal.aborted ||
@@ -620,24 +375,23 @@ function RecommendationCard({
         verified.id !== product.id
       ) {
         throw new Error(
-          'This fragrance could not be verified.',
+          'Product could not be verified.',
         );
       }
 
       toggleWishlist(verified);
 
     } catch {
-      if (current()) {
-        setSaveError(
-          'Unable to update your wishlist. Try again.',
+      if (request.current === controller) {
+        setError(
+          'Unable to update wishlist. Try again.',
         );
       }
-
     } finally {
       clearTimeout(timeout);
 
-      if (current()) {
-        activeSave.current = null;
+      if (request.current === controller) {
+        request.current = null;
         setSaving(false);
       }
     }
@@ -646,7 +400,7 @@ function RecommendationCard({
   return (
     <View
       style={[
-        styles.productCard,
+        styles.product,
         {
           backgroundColor: palette.surface,
           borderColor: palette.border,
@@ -655,38 +409,36 @@ function RecommendationCard({
     >
       <View
         style={[
-          styles.productArtwork,
-          {
-            backgroundColor: palette.cream,
-          },
+          styles.artwork,
+          { backgroundColor: palette.cream },
         ]}
       >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`View ${product.name}`}
           onPress={openProduct}
-          style={styles.artworkPressable}
+          style={styles.artworkButton}
         >
           {product.imageUrl && !imageFailed ? (
             <Image
               source={{ uri: product.imageUrl }}
               contentFit="cover"
               cachePolicy="memory-disk"
-              transition={180}
-              onError={() => setImageFailed(true)}
+              transition={150}
               accessibilityLabel={product.name}
+              onError={() => setImageFailed(true)}
               style={styles.productImage}
             />
           ) : (
             <View style={styles.imageFallback}>
               <ImageOff
-                size={24}
+                size={23}
                 color={palette.secondary}
               />
 
               <Text
                 style={[
-                  styles.imageFallbackText,
+                  styles.caption,
                   { color: palette.secondary },
                 ]}
               >
@@ -708,14 +460,10 @@ function RecommendationCard({
             selected: saved,
           }}
           disabled={saving}
-          onPress={() => {
-            void saveProduct();
-          }}
+          onPress={() => void save()}
           style={[
-            styles.heartButton,
-            {
-              backgroundColor: palette.surface,
-            },
+            styles.heart,
+            { backgroundColor: palette.surface },
           ]}
         >
           {saving ? (
@@ -725,7 +473,7 @@ function RecommendationCard({
             />
           ) : (
             <Heart
-              size={20}
+              size={18}
               color={
                 saved
                   ? palette.danger
@@ -741,10 +489,10 @@ function RecommendationCard({
         </Pressable>
       </View>
 
-      <View style={styles.productInformation}>
+      <View style={styles.productBody}>
         <Text
           style={[
-            styles.productName,
+            styles.productTitle,
             { color: palette.text },
           ]}
         >
@@ -754,17 +502,19 @@ function RecommendationCard({
         {product.priceMinor !== null ? (
           <Text
             style={[
-              styles.productPrice,
+              styles.price,
               { color: palette.goldDark },
             ]}
           >
-            From {formatPrice(product.priceMinor)}
+            From {formatAmaraPrice(
+              product.priceMinor,
+            )}
           </Text>
         ) : null}
 
         <Text
           style={[
-            styles.productReason,
+            styles.caption,
             { color: palette.secondary },
           ]}
         >
@@ -775,21 +525,17 @@ function RecommendationCard({
           accessibilityRole="button"
           onPress={openProduct}
           style={[
-            styles.detailsButton,
-            {
-              backgroundColor: palette.goldDark,
-            },
+            styles.primary,
+            { backgroundColor: palette.goldDark },
           ]}
         >
           <Text
             style={[
-              styles.detailsButtonText,
-              {
-                color: palette.surface,
-              },
+              styles.buttonText,
+              { color: palette.surface },
             ]}
           >
-            View details
+            View fragrance
           </Text>
 
           <ArrowRight
@@ -798,15 +544,14 @@ function RecommendationCard({
           />
         </Pressable>
 
-        {saveError ? (
+        {error ? (
           <Text
-            accessibilityLiveRegion="polite"
             style={[
-              styles.smallError,
+              styles.caption,
               { color: palette.danger },
             ]}
           >
-            {saveError}
+            {error}
           </Text>
         ) : null}
       </View>
@@ -815,377 +560,522 @@ function RecommendationCard({
 }
 
 /* =====================================================
-   CUSTOMER NAVIGATION
+   PERSISTENT HISTORY PANEL
 ===================================================== */
 
-function CustomerNavigation() {
-  const router = useRouter();
+function HistoryPanel({
+  visible,
+  session,
+  close,
+}: {
+  visible: boolean;
+  session: Session;
+  close: () => void;
+}) {
   const palette = usePalette();
 
+  const [deleteId, setDeleteId] =
+    useState<string | null>(null);
+
+  const selected =
+    session.active?.id;
+
   return (
-    <View
-      style={[
-        styles.navigation,
-        {
-          backgroundColor: palette.surface,
-          borderTopColor: palette.border,
-        },
-      ]}
+    <Modal
+      visible={visible}
+      animationType="slide"
+      onRequestClose={close}
+      presentationStyle="fullScreen"
     >
-      {NAVIGATION.map(
-        ({ label, path, Icon }) => (
+      <SafeAreaView
+        style={[
+          styles.screen,
+          { backgroundColor: palette.background },
+        ]}
+      >
+        <View
+          style={[
+            styles.header,
+            {
+              backgroundColor: palette.surface,
+              borderBottomColor: palette.border,
+            },
+          ]}
+        >
+          <View style={styles.headerInner}>
+            <AmaraAvatar size={42} />
+
+            <View style={styles.identity}>
+              <Text
+                style={[
+                  styles.title,
+                  { color: palette.text },
+                ]}
+              >
+                Conversations
+              </Text>
+
+              <Text
+                style={[
+                  styles.caption,
+                  { color: palette.secondary },
+                ]}
+              >
+                Your personal Amara history
+              </Text>
+            </View>
+
+            <Pressable
+              accessibilityLabel="Close history"
+              accessibilityRole="button"
+              onPress={close}
+              style={styles.iconButton}
+            >
+              <X
+                size={23}
+                color={palette.text}
+              />
+            </Pressable>
+          </View>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.historyContent}
+        >
           <Pressable
-            key={path}
             accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={() => router.replace(path)}
-            style={styles.navItem}
+            disabled={
+              session.busy ||
+              !session.ready
+            }
+            onPress={() => {
+              session.newConversation();
+              close();
+            }}
+            style={[
+              styles.primary,
+              { backgroundColor: palette.goldDark },
+            ]}
           >
-            <Icon
-              size={23}
-              color={palette.secondary}
-              strokeWidth={1.7}
+            <Plus
+              size={19}
+              color={palette.surface}
             />
 
             <Text
               style={[
-                styles.navLabel,
+                styles.buttonText,
+                { color: palette.surface },
+              ]}
+            >
+              New conversation
+            </Text>
+          </Pressable>
+
+          <View
+            style={[
+              styles.memory,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: palette.text },
+              ]}
+            >
+              What Amara remembers
+            </Text>
+
+            <Text
+              style={[
+                styles.body,
                 { color: palette.secondary },
               ]}
             >
-              {label}
+              {session.preferredStyle
+                ? `Your saved scent preference is ${session.preferredStyle}.`
+                : 'No long-term scent preference has been saved yet.'}
             </Text>
-          </Pressable>
-        ),
-      )}
-    </View>
+
+            {session.state.style &&
+            !session.state.exclusion &&
+            session.state.style !==
+              session.preferredStyle ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={session.busy}
+                onPress={() =>
+                  void session.rememberPreference()
+                }
+              >
+                <Text
+                  style={[
+                    styles.link,
+                    { color: palette.goldDark },
+                  ]}
+                >
+                  Remember {session.state.style} fragrances
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {session.preferredStyle ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={session.busy}
+                onPress={() =>
+                  void session.forgetPreference()
+                }
+              >
+                <Text
+                  style={[
+                    styles.link,
+                    { color: palette.danger },
+                  ]}
+                >
+                  Forget saved preference
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <Text
+              style={[
+                styles.caption,
+                { color: palette.secondary },
+              ]}
+            >
+              Previous conversations remain in your history
+              until you delete them.
+            </Text>
+          </View>
+
+          <View style={styles.sectionHeader}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: palette.text },
+              ]}
+            >
+              Saved conversations
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={session.busy}
+              onPress={() =>
+                void session.refreshHistory()
+              }
+            >
+              <RotateCcw
+                size={19}
+                color={palette.goldDark}
+              />
+            </Pressable>
+          </View>
+
+          {session.history.map(item => (
+            <View
+              key={item.id}
+              style={[
+                styles.historyItem,
+                {
+                  borderColor:
+                    item.id === selected
+                      ? palette.goldDark
+                      : palette.border,
+
+                  backgroundColor: palette.surface,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                disabled={session.busy}
+                onPress={async () => {
+                  await session.openConversation(
+                    item.id,
+                  );
+                  close();
+                }}
+                style={styles.historyOpen}
+              >
+                <MessageCircle
+                  size={21}
+                  color={palette.goldDark}
+                />
+
+                <View style={styles.identity}>
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.historyTitle,
+                      { color: palette.text },
+                    ]}
+                  >
+                    {item.title}
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.caption,
+                      { color: palette.secondary },
+                    ]}
+                  >
+                    {new Date(
+                      item.updated_at,
+                    ).toLocaleDateString('en-NG')}
+                  </Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  deleteId === item.id
+                    ? 'Confirm deletion'
+                    : 'Delete conversation'
+                }
+                disabled={session.busy}
+                onPress={() => {
+                  if (deleteId !== item.id) {
+                    setDeleteId(item.id);
+                    return;
+                  }
+
+                  setDeleteId(null);
+
+                  void session.deleteConversation(
+                    item.id,
+                  );
+                }}
+                style={styles.iconButton}
+              >
+                {deleteId === item.id ? (
+                  <Text
+                    style={[
+                      styles.caption,
+                      { color: palette.danger },
+                    ]}
+                  >
+                    Delete?
+                  </Text>
+                ) : (
+                  <Trash2
+                    size={18}
+                    color={palette.secondary}
+                  />
+                )}
+              </Pressable>
+            </View>
+          ))}
+
+          {!session.history.length &&
+          !session.loading ? (
+            <Text
+              style={[
+                styles.body,
+                { color: palette.secondary },
+              ]}
+            >
+              Your conversations will appear here after
+              your first message.
+            </Text>
+          ) : null}
+
+          {session.hasMore ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={session.busy}
+              onPress={() =>
+                void session.loadMore()
+              }
+              style={styles.secondaryButton}
+            >
+              <Text
+                style={[
+                  styles.link,
+                  { color: palette.goldDark },
+                ]}
+              >
+                Load older conversations
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {session.busy ? (
+            <ActivityIndicator
+              color={palette.goldDark}
+            />
+          ) : null}
+
+          {session.error ? (
+            <Text
+              style={[
+                styles.body,
+                { color: palette.danger },
+              ]}
+            >
+              {session.error}
+            </Text>
+          ) : null}
+
+          {session.memoryWarning ? (
+            <Text
+              style={[
+                styles.caption,
+                { color: palette.secondary },
+              ]}
+            >
+              {session.memoryWarning}
+            </Text>
+          ) : null}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
   );
 }
 
 /* =====================================================
-   AMARA CONVERSATION
+   MAIN CONVERSATION
 ===================================================== */
 
 function Conversation({
   client,
-  customerId,
+  userId,
 }: {
   client: CustomerClient;
-  customerId: string;
+  userId: string;
 }) {
   const router = useRouter();
   const palette = usePalette();
 
-  const list = useRef<FlatList<ChatMessage>>(null);
+  const session = useAmaraSession(
+    client,
+    userId,
 
-  const request =
-    useRef<AbortController | null>(null);
-
-  const mounted = useRef(true);
-
-  const shouldFollow = useRef(true);
-
-  const sequence = useRef(1);
-
-  const memory = useRef<ConversationState>({
-    ...EMPTY_STATE,
-  });
-
-  const [messages, setMessages] =
-    useState<ChatMessage[]>([
-      initialMessage(),
-    ]);
+    process.env
+      .EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+      ?.trim() ?? '',
+  );
 
   const [draft, setDraft] =
     useState('');
 
-  const [busy, setBusy] =
+  const [showHistory, setShowHistory] =
     useState(false);
 
-  const [error, setError] =
+  const [sending, setSending] =
+    useState(false);
+
+  const [localError, setLocalError] =
     useState('');
 
-  const [failedQuestion, setFailedQuestion] =
-    useState<string | null>(null);
+  const list =
+    useRef<FlatList<AmaraMessage>>(null);
+
+  const follow = useRef(true);
+
+  const mounted = useRef(true);
 
   useEffect(() => {
     mounted.current = true;
 
     return () => {
       mounted.current = false;
-      request.current?.abort();
-      request.current = null;
     };
   }, []);
 
-  function append(
-    message: Omit<ChatMessage, 'id'>,
-  ) {
-    const id = sequence.current++;
-
-    setMessages(previous => [
-      ...previous,
-      { ...message, id },
-    ].slice(-MAX_MESSAGES));
-  }
-
-  function reset() {
-    request.current?.abort();
-
-    request.current = null;
-
-    memory.current = {
-      ...EMPTY_STATE,
-    };
-
-    sequence.current = 1;
-    shouldFollow.current = true;
-
-    setMessages([initialMessage()]);
-    setDraft('');
-    setError('');
-    setFailedQuestion(null);
-    setBusy(false);
-  }
-
   async function send(
-    input: string,
+    text: string,
     retry = false,
   ) {
-    if (request.current) return;
-
-    const question = input.trim();
-
     if (
-      question.length < 3 ||
-      question.length > MAX_LENGTH
+      session.busy ||
+      !session.ready ||
+      sending ||
+      !text.trim()
     ) {
-      setError(
-        'Enter a question between 3 and 500 characters.',
-      );
-
       return;
     }
 
-    const controller =
-      new AbortController();
+    follow.current = true;
 
-    request.current = controller;
-
-    shouldFollow.current = true;
-
-    const current = () =>
-      mounted.current &&
-      request.current === controller;
-
-    const timeout = setTimeout(
-      () => controller.abort(),
-      TIMEOUT,
-    );
-
-    function ensureActive() {
-      if (controller.signal.aborted) {
-        throw new Error('Request timed out.');
-      }
-    }
-
-    setBusy(true);
-    setError('');
-    setFailedQuestion(null);
+    setSending(true);
+    setLocalError('');
 
     if (!retry) {
-      append({
-        role: 'customer',
-        text: question,
-        recommendations: [],
-        sources: [],
-      });
-
       setDraft('');
     }
 
     try {
-      const url =
-        process.env.EXPO_PUBLIC_SUPABASE_URL
-          ?.trim();
+      const accepted = retry
+        ? await session.retry()
+        : await session.send(text);
 
-      const key =
-        process.env
-          .EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-          ?.trim();
-
-      if (
-        url !== PROJECT_URL ||
-        !key?.startsWith('sb_publishable_')
-      ) {
-        throw new Error(
-          'The assistant connection is not configured.',
+      if (!accepted &&
+          !retry &&
+          mounted.current) {
+        setDraft(previous =>
+          previous || text,
         );
       }
-
-      const result =
-        await client.auth.getSession();
-
-      if (!current()) return;
-
-      ensureActive();
-
-      const session = result.data.session;
-
-      if (
-        result.error ||
-        !session ||
-        session.user.id !== customerId ||
-        session.user.is_anonymous ||
-        !session.user.email_confirmed_at
-      ) {
-        throw new Error(
-          'Please sign in with your verified customer account.',
-        );
-      }
-
-      const response = await fetch(
-        ENDPOINT,
-        {
-          method: 'POST',
-
-          headers: {
-            apikey: key,
-
-            Authorization:
-              `Bearer ${session.access_token}`,
-
-            'Content-Type':
-              'application/json',
-          },
-
-          body: JSON.stringify({
-            question,
-            state: memory.current,
-          }),
-
-          signal: controller.signal,
-        },
-      );
-
-      const body: unknown =
-        await response.json()
-          .catch(() => null);
-
-      if (!current()) return;
-
-      ensureActive();
-
-      if (!response.ok) {
-        throw new Error(
-          requestError(response.status),
-        );
-      }
-
-      const answer =
-        parseResponse(body);
-
-      const confirmed =
-        await client.auth.getSession();
-
-      if (!current()) return;
-
-      ensureActive();
-
-      if (
-        confirmed.error ||
-        confirmed.data.session?.user.id
-          !== customerId
-      ) {
-        throw new Error(
-          'Your customer session has changed.',
-        );
-      }
-
-      memory.current = answer.state;
-
-      append({
-        role: 'amara',
-
-        text: answer.answer,
-
-        recommendations:
-          answer.recommendations,
-
-        sources:
-          answer.sources,
-      });
-
-      if (
-        answer.route === 'catalogue_unavailable'
-      ) {
-        setFailedQuestion(question);
-      }
-
-    } catch (issue) {
-      if (!current()) return;
-
-      setFailedQuestion(question);
-
-      setError(
-        controller.signal.aborted
-          ? 'The response is taking longer than expected. You can retry without losing your conversation.'
-          : issue instanceof Error
-            ? issue.message
-            : 'Unable to reach Amara right now.',
-      );
-
     } finally {
-      clearTimeout(timeout);
-
-      if (current()) {
-        request.current = null;
-        setBusy(false);
+      if (mounted.current) {
+        setSending(false);
       }
     }
+  }
+
+  function newChat() {
+    if (session.busy) return;
+
+    session.newConversation();
+
+    follow.current = true;
+
+    setDraft('');
+    setLocalError('');
   }
 
   async function openSource(
     source: string,
   ) {
     try {
+      if (source.endsWith('/shop')) {
+        router.push('/shop');
+        return;
+      }
+
       await Linking.openURL(source);
     } catch {
-      setError(
-        'Unable to open the requested page.',
+      setLocalError(
+        'Unable to open this page.',
       );
     }
   }
 
-  const canSend =
-    !busy &&
-    draft.trim().length >= 3;
-
-  const showSuggestions =
-    !busy && !failedQuestion;
-
   function renderMessage({
     item,
   }: {
-    item: ChatMessage;
+    item: AmaraMessage;
   }) {
     if (item.role === 'customer') {
       return (
         <View
           style={[
-            styles.customerMessage,
-            {
-              backgroundColor: palette.goldDark,
-            },
+            styles.customerBubble,
+            { backgroundColor: palette.goldDark },
           ]}
         >
           <Text
             selectable
             style={[
-              styles.messageText,
-              {
-                color: palette.surface,
-              },
+              styles.body,
+              { color: palette.surface },
             ]}
           >
             {item.text}
@@ -1196,9 +1086,9 @@ function Conversation({
 
     return (
       <View style={styles.assistantRow}>
-        <AmaraAvatar size={38} />
+        <AmaraAvatar size={36} />
 
-        <View style={styles.assistantContent}>
+        <View style={styles.assistantBody}>
           <View
             style={[
               styles.assistantBubble,
@@ -1210,10 +1100,8 @@ function Conversation({
           >
             <Text
               style={[
-                styles.senderName,
-                {
-                  color: palette.goldDark,
-                },
+                styles.sender,
+                { color: palette.goldDark },
               ]}
             >
               Amara
@@ -1222,67 +1110,61 @@ function Conversation({
             <Text
               selectable
               style={[
-                styles.messageText,
-
-                item.id === 0 &&
-                  styles.welcomeMessage,
-
-                {
-                  color: palette.text,
-                },
+                styles.body,
+                { color: palette.text },
               ]}
             >
               {item.text}
             </Text>
           </View>
 
-          {item.recommendations.length > 0 ? (
-            <View style={styles.recommendations}>
+          {item.recommendations.length ? (
+            <>
               <Text
                 style={[
-                  styles.recommendationHeading,
-                  {
-                    color: palette.text,
-                  },
+                  styles.sectionTitle,
+                  { color: palette.text },
                 ]}
               >
                 Selected for you
               </Text>
 
-              {item.recommendations.map(
-                product => (
-                  <RecommendationCard
-                    key={product.id}
-                    product={product}
-                  />
-                ),
-              )}
-            </View>
+              {item.recommendations.map(product => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                />
+              ))}
+            </>
           ) : null}
 
           {item.sources.map(source => (
             <Pressable
               key={source}
               accessibilityRole="link"
-              onPress={() => {
-                void openSource(source);
-              }}
-              style={styles.sourceLink}
+              onPress={() =>
+                void openSource(source)
+              }
+              style={styles.source}
             >
               <ExternalLink
-                size={14}
+                size={15}
                 color={palette.goldDark}
               />
 
               <Text
                 style={[
-                  styles.linkText,
-                  {
-                    color: palette.goldDark,
-                  },
+                  styles.link,
+                  { color: palette.goldDark },
                 ]}
               >
-                {sourceLabel(source)}
+                {source.endsWith('/shop')
+                  ? 'Explore the collection'
+                  : source.endsWith('/contact')
+                    ? 'Contact Golden Rose'
+                    : source.endsWith('/faq')
+                      ? 'Help and FAQ'
+                      : 'About Golden Rose'}
               </Text>
             </Pressable>
           ))}
@@ -1290,6 +1172,12 @@ function Conversation({
       </View>
     );
   }
+
+  const canSend =
+    session.ready &&
+    !session.busy &&
+    !sending &&
+    draft.trim().length > 0;
 
   return (
     <KeyboardAvoidingView
@@ -1300,8 +1188,6 @@ function Conversation({
           : undefined
       }
     >
-      {/* FIXED PREMIUM HEADER */}
-
       <View
         style={[
           styles.header,
@@ -1323,10 +1209,8 @@ function Conversation({
               }
             }}
             style={[
-              styles.headerButton,
-              {
-                backgroundColor: palette.cream,
-              },
+              styles.iconButton,
+              { backgroundColor: palette.cream },
             ]}
           >
             <ArrowLeft
@@ -1335,9 +1219,9 @@ function Conversation({
             />
           </Pressable>
 
-          <AmaraAvatar size={62} />
+          <AmaraAvatar size={49} />
 
-          <View style={styles.headerIdentity}>
+          <View style={styles.identity}>
             <Text
               style={[
                 styles.title,
@@ -1348,170 +1232,261 @@ function Conversation({
             </Text>
 
             <Text
+              numberOfLines={1}
               style={[
-                styles.subtitle,
+                styles.caption,
                 { color: palette.secondary },
               ]}
             >
-              Your fragrance assistant
+              Your fragrance consultant
             </Text>
           </View>
 
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Conversation history"
+            onPress={() => {
+              setShowHistory(true);
+
+              if (!session.busy) {
+                void session.refreshHistory();
+              }
+            }}
+            style={styles.iconButton}
+          >
+            <History
+              size={22}
+              color={palette.goldDark}
+            />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="New conversation"
-            onPress={reset}
-            style={styles.headerButton}
+            disabled={
+              session.busy ||
+              !session.ready
+            }
+            onPress={newChat}
+            style={styles.iconButton}
           >
             <Plus
-              size={25}
+              size={24}
               color={palette.goldDark}
             />
           </Pressable>
         </View>
       </View>
 
-      {/* VIRTUALIZED CONVERSATION */}
+      {session.loading ? (
+        <View style={styles.center}>
+          <AmaraAvatar size={70} />
 
-      <FlatList
-        ref={list}
-        data={messages}
-        renderItem={renderMessage}
-        keyExtractor={item => String(item.id)}
-        style={styles.flex}
-        contentContainerStyle={styles.conversation}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        showsVerticalScrollIndicator={false}
-        initialNumToRender={10}
-        maxToRenderPerBatch={8}
-        windowSize={7}
-        removeClippedSubviews={false}
-        scrollEventThrottle={100}
-        onScroll={({ nativeEvent }) => {
-          const remaining =
-            nativeEvent.contentSize.height -
-            nativeEvent.contentOffset.y -
-            nativeEvent.layoutMeasurement.height;
+          <ActivityIndicator
+            color={palette.goldDark}
+          />
 
-          shouldFollow.current =
-            remaining < 160;
-        }}
-        onContentSizeChange={() => {
-          if (shouldFollow.current) {
-            list.current?.scrollToEnd({
-              animated: messages.length > 1,
-            });
-          }
-        }}
-        ItemSeparatorComponent={() => (
-          <View style={styles.messageSpacing} />
-        )}
-        ListFooterComponent={
-          <View style={styles.conversationFooter}>
-            {busy ? (
-              <TypingIndicator />
-            ) : null}
+          <Text
+            style={[
+              styles.caption,
+              { color: palette.secondary },
+            ]}
+          >
+            Restoring your conversations…
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          ref={list}
+          data={session.messages}
+          renderItem={renderMessage}
+          keyExtractor={item => String(item.id)}
+          key={session.active?.id ?? 'new-chat'}
+          style={styles.flex}
+          contentContainerStyle={styles.conversation}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews={false}
+          scrollEventThrottle={100}
+          showsVerticalScrollIndicator={false}
+          onScroll={({ nativeEvent }) => {
+            const remaining =
+              nativeEvent.contentSize.height -
+              nativeEvent.contentOffset.y -
+              nativeEvent.layoutMeasurement.height;
 
-            {!busy && (error || failedQuestion) ? (
-              <View
-                accessibilityLiveRegion="polite"
+            follow.current = remaining < 160;
+          }}
+          onContentSizeChange={() => {
+            if (follow.current) {
+              list.current?.scrollToEnd({
+                animated: session.messages.length > 0,
+              });
+            }
+          }}
+          ItemSeparatorComponent={() => (
+            <View style={{ height: 20 }} />
+          )}
+          ListEmptyComponent={
+            <View style={styles.welcome}>
+              <AmaraAvatar size={86} />
+
+              <Text
                 style={[
-                  styles.recovery,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                  },
+                  styles.welcomeTitle,
+                  { color: palette.text },
                 ]}
               >
-                {error ? (
+                Find your signature scent
+              </Text>
+
+              <Text
+                style={[
+                  styles.welcomeText,
+                  { color: palette.secondary },
+                ]}
+              >
+                {WELCOME}
+              </Text>
+
+              {session.preferredStyle ? (
+                <Text
+                  style={[
+                    styles.caption,
+                    { color: palette.goldDark },
+                  ]}
+                >
+                  I remember that you enjoy{' '}
+                  {session.preferredStyle} fragrances.
+                </Text>
+              ) : null}
+            </View>
+          }
+          ListFooterComponent={
+            <View style={styles.footer}>
+              {sending ? (
+                <TypingIndicator />
+              ) : null}
+
+              {!sending &&
+              (session.error || localError) ? (
+                <View
+                  style={[
+                    styles.recovery,
+                    {
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                >
                   <Text
                     style={[
-                      styles.errorText,
+                      styles.body,
                       { color: palette.danger },
                     ]}
                   >
-                    {error}
+                    {localError || session.error}
                   </Text>
-                ) : null}
 
-                {failedQuestion ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      void send(
-                        failedQuestion,
-                        true,
-                      );
-                    }}
-                    style={styles.retryButton}
-                  >
-                    <RotateCcw
-                      size={16}
-                      color={palette.goldDark}
-                    />
-
-                    <Text
-                      style={[
-                        styles.linkText,
-                        {
-                          color: palette.goldDark,
-                        },
-                      ]}
-                    >
-                      Try again
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-
-            {showSuggestions ? (
-              <View style={styles.quickReplies}>
-                {QUICK_REPLIES.map(
-                  ({ label, question, Icon }) => (
+                  {!session.ready ? (
                     <Pressable
-                      key={label}
                       accessibilityRole="button"
-                      onPress={() => {
-                        void send(question);
-                      }}
-                      style={({ pressed }) => [
-                        styles.quickReply,
+                      disabled={session.busy}
+                      onPress={() =>
+                        void session.refreshHistory()
+                      }
+                    >
+                      <Text
+                        style={[
+                          styles.link,
+                          { color: palette.goldDark },
+                        ]}
+                      >
+                        Reload conversations
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
 
+              {!session.busy &&
+              session.retryQuestion ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void send(
+                      session.retryQuestion!,
+                      true,
+                    )
+                  }
+                  style={styles.source}
+                >
+                  <RotateCcw
+                    size={17}
+                    color={palette.goldDark}
+                  />
+
+                  <Text
+                    style={[
+                      styles.link,
+                      { color: palette.goldDark },
+                    ]}
+                  >
+                    Retry unanswered message
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {!sending &&
+              !session.busy &&
+              session.ready &&
+              !session.retryQuestion ? (
+                <View style={styles.suggestions}>
+                  {SUGGESTIONS.map(question => (
+                    <Pressable
+                      key={question}
+                      accessibilityRole="button"
+                      onPress={() =>
+                        void send(question)
+                      }
+                      style={[
+                        styles.chip,
                         {
                           backgroundColor: palette.cream,
                           borderColor: palette.border,
-                          opacity: pressed ? 0.75 : 1,
                         },
                       ]}
                     >
-                      <Icon
-                        size={17}
-                        color={palette.goldDark}
-                        strokeWidth={1.7}
-                      />
-
                       <Text
                         style={[
-                          styles.quickReplyText,
-                          {
-                            color: palette.text,
-                          },
+                          styles.buttonText,
+                          { color: palette.text },
                         ]}
                       >
-                        {label}
+                        {question}
                       </Text>
                     </Pressable>
-                  ),
-                )}
-              </View>
-            ) : null}
-          </View>
-        }
-      />
+                  ))}
+                </View>
+              ) : null}
 
-      {/* FIXED MESSAGE COMPOSER */}
+              {session.memoryWarning ? (
+                <Text
+                  style={[
+                    styles.caption,
+                    { color: palette.secondary },
+                  ]}
+                >
+                  {session.memoryWarning}
+                </Text>
+              ) : null}
+            </View>
+          }
+        />
+      )}
 
       <View
         style={[
@@ -1535,15 +1510,18 @@ function Conversation({
             accessibilityLabel="Message Amara"
             value={draft}
             onChangeText={setDraft}
-            placeholder="Ask Amara about fragrances..."
+            placeholder="Message Amara..."
             placeholderTextColor={palette.secondary}
-            maxLength={MAX_LENGTH}
+            maxLength={500}
+            editable={
+              session.ready &&
+              !session.busy &&
+              !sending
+            }
             multiline
             style={[
               styles.input,
-              {
-                color: palette.text,
-              },
+              { color: palette.text },
             ]}
           />
 
@@ -1552,34 +1530,32 @@ function Conversation({
             accessibilityLabel="Send message"
             accessibilityState={{
               disabled: !canSend,
-              busy,
+              busy: sending,
             }}
             disabled={!canSend}
-            onPress={() => {
-              void send(draft);
-            }}
+            onPress={() =>
+              void send(draft)
+            }
             style={[
-              styles.sendButton,
+              styles.send,
               {
                 backgroundColor: palette.goldDark,
 
                 opacity:
-                  canSend || busy
+                  canSend || sending
                     ? 1
-                    : 0.5,
+                    : 0.45,
               },
             ]}
           >
-            {busy ? (
+            {sending ? (
               <ActivityIndicator
-                size="small"
                 color={palette.surface}
               />
             ) : (
               <Send
-                size={21}
+                size={20}
                 color={palette.surface}
-                strokeWidth={1.8}
               />
             )}
           </Pressable>
@@ -1588,29 +1564,38 @@ function Conversation({
         <Text
           style={[
             styles.disclaimer,
-            {
-              color: palette.secondary,
-            },
+            { color: palette.secondary },
           ]}
         >
-          Confirm product details and availability before ordering.
+          Conversations are saved to your account.
+          Confirm product details before ordering.
         </Text>
       </View>
 
-      <CustomerNavigation />
+      <Navigation />
+
+      <HistoryPanel
+        visible={showHistory}
+        session={session}
+        close={() => {
+          follow.current = true;
+          setShowHistory(false);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
 
 /* =====================================================
-   AUTHENTICATED SCREEN
+   AUTHORIZED SCREEN
 ===================================================== */
 
 export default function AmaraScreen() {
   const router = useRouter();
   const palette = usePalette();
 
-  const customer = useCustomerSession();
+  const customer =
+    useCustomerSession();
 
   const verified = Boolean(
     customer.user?.email_confirmed_at &&
@@ -1627,45 +1612,31 @@ export default function AmaraScreen() {
       ]}
       style={[
         styles.screen,
-        {
-          backgroundColor: palette.background,
-        },
+        { backgroundColor: palette.background },
       ]}
     >
       <SeasonalBackground />
 
       {!customer.ready ? (
         <View style={styles.center}>
-          <AmaraAvatar size={86} />
+          <AmaraAvatar size={80} />
 
           <ActivityIndicator
-            size="large"
             color={palette.goldDark}
           />
-
-          <Text
-            style={[
-              styles.subtitle,
-              {
-                color: palette.secondary,
-              },
-            ]}
-          >
-            Preparing your fragrance assistant…
-          </Text>
         </View>
-      ) : customer.user &&
-        customer.client &&
+      ) : customer.client &&
+        customer.user &&
         verified ? (
         <Conversation
           key={customer.user.id}
-          customerId={customer.user.id}
           client={customer.client}
+          userId={customer.user.id}
         />
       ) : (
         <>
           <View style={styles.center}>
-            <AmaraAvatar size={112} />
+            <AmaraAvatar size={105} />
 
             <Text
               style={[
@@ -1678,51 +1649,41 @@ export default function AmaraScreen() {
 
             <Text
               style={[
-                styles.welcomeSubtitle,
+                styles.welcomeText,
                 { color: palette.secondary },
               ]}
             >
-              Your personal fragrance assistant.
-              Discover scents, explore your preferences
-              and find a fragrance that feels like you.
+              Discover fragrances with your personal
+              consultant. Sign in to save your conversations
+              and personalized preferences.
             </Text>
 
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                router.push('/auth')
-              }
+              onPress={() => router.push('/auth')}
               style={[
-                styles.authButton,
-                {
-                  backgroundColor: palette.goldDark,
-                },
+                styles.primary,
+                { backgroundColor: palette.goldDark },
               ]}
             >
               <Text
                 style={[
-                  styles.authButtonText,
-                  {
-                    color: palette.surface,
-                  },
+                  styles.buttonText,
+                  { color: palette.surface },
                 ]}
               >
-                Sign in to meet Amara
+                Sign in to Amara
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                router.replace('/shop')
-              }
+              onPress={() => router.replace('/shop')}
             >
               <Text
                 style={[
-                  styles.linkText,
-                  {
-                    color: palette.goldDark,
-                  },
+                  styles.link,
+                  { color: palette.goldDark },
                 ]}
               >
                 Continue shopping
@@ -1730,7 +1691,7 @@ export default function AmaraScreen() {
             </Pressable>
           </View>
 
-          <CustomerNavigation />
+          <Navigation />
         </>
       )}
     </SafeAreaView>
@@ -1738,17 +1699,19 @@ export default function AmaraScreen() {
 }
 
 /* =====================================================
-   GOLDEN ROSE VISUAL DESIGN
+   GOLDEN ROSE RESPONSIVE STYLES
 ===================================================== */
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    minWidth: 0,
   },
 
   flex: {
     flex: 1,
     minHeight: 0,
+    minWidth: 0,
   },
 
   header: {
@@ -1757,24 +1720,25 @@ const styles = StyleSheet.create({
 
   headerInner: {
     width: '100%',
-    maxWidth: 900,
+    maxWidth: 860,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    gap: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    gap: 8,
   },
 
-  headerButton: {
-    width: 44,
+  iconButton: {
+    width: 40,
     height: 44,
     borderRadius: 22,
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
 
-  headerIdentity: {
+  identity: {
     flex: 1,
     minWidth: 0,
     gap: 4,
@@ -1782,37 +1746,53 @@ const styles = StyleSheet.create({
 
   title: {
     fontFamily: typography.editorial,
-    fontSize: 28,
-    lineHeight: 32,
+    fontSize: 23,
+    lineHeight: 29,
     fontWeight: '600',
   },
 
-  subtitle: {
-    fontSize: 12,
-    lineHeight: 18,
+  caption: {
+    fontSize: 11,
+    lineHeight: 17,
   },
 
   conversation: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: 780,
     alignSelf: 'center',
     flexGrow: 1,
-    paddingHorizontal: 14,
-    paddingTop: 22,
+    padding: 15,
     paddingBottom: 24,
   },
 
-  messageSpacing: {
-    height: 22,
+  welcome: {
+    alignItems: 'center',
+    paddingVertical: 25,
+    gap: 15,
+  },
+
+  welcomeTitle: {
+    fontFamily: typography.editorial,
+    fontSize: 29,
+    lineHeight: 36,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+
+  welcomeText: {
+    fontSize: 14,
+    lineHeight: 24,
+    maxWidth: 450,
+    textAlign: 'center',
   },
 
   assistantRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
+    gap: 9,
   },
 
-  assistantContent: {
+  assistantBody: {
     flex: 1,
     minWidth: 0,
     gap: 10,
@@ -1820,104 +1800,66 @@ const styles = StyleSheet.create({
 
   assistantBubble: {
     borderWidth: 1,
-    borderRadius: 20,
-    borderTopLeftRadius: 7,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-    gap: 8,
+    borderRadius: 19,
+    borderTopLeftRadius: 6,
+    padding: 14,
+    gap: 7,
   },
 
-  senderName: {
+  customerBubble: {
+    maxWidth: '85%',
+    alignSelf: 'flex-end',
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
+  },
+
+  sender: {
     fontSize: 12,
     fontWeight: '700',
   },
 
-  messageText: {
-    fontSize: 15,
-    lineHeight: 24,
+  body: {
+    fontSize: 14,
+    lineHeight: 23,
   },
 
-  welcomeMessage: {
-    fontSize: 15,
-    lineHeight: 25,
-  },
-
-  customerMessage: {
-    alignSelf: 'flex-end',
-    maxWidth: '86%',
-    borderRadius: 22,
-    borderBottomRightRadius: 7,
-    paddingHorizontal: 17,
-    paddingVertical: 12,
-  },
-
-  conversationFooter: {
-    gap: 16,
-    paddingTop: 22,
-  },
-
-  quickReplies: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
-  },
-
-  quickReply: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 24,
-    minHeight: 43,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    gap: 7,
-  },
-
-  quickReplyText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
-  recommendationHeading: {
+  sectionTitle: {
     fontFamily: typography.editorial,
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: 18,
+    lineHeight: 24,
     fontWeight: '600',
   },
 
-  recommendations: {
-    gap: 11,
-  },
-
-  productCard: {
+  product: {
     flexDirection: 'row',
     alignItems: 'stretch',
     borderWidth: 1,
-    borderRadius: 17,
+    borderRadius: 15,
     padding: 9,
-    gap: 12,
+    gap: 10,
   },
 
-  productArtwork: {
-    width: '37%',
-    minWidth: 76,
-    maxWidth: 155,
-    minHeight: 140,
-    position: 'relative',
+  artwork: {
+    width: '36%',
+    maxWidth: 145,
+    minWidth: 78,
+    minHeight: 130,
     overflow: 'hidden',
-    borderRadius: 12,
+    borderRadius: 10,
+    position: 'relative',
   },
 
-  artworkPressable: {
+  artworkButton: {
     flex: 1,
-    minHeight: 140,
+    minHeight: 130,
   },
 
   productImage: {
     width: '100%',
     height: '100%',
-    minHeight: 140,
+    minHeight: 130,
   },
 
   imageFallback: {
@@ -1925,173 +1867,147 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    padding: 8,
+    padding: 7,
   },
 
-  imageFallbackText: {
-    fontSize: 10,
-    textAlign: 'center',
-  },
-
-  heartButton: {
+  heart: {
     position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    top: 6,
+    right: 6,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  productInformation: {
+  productBody: {
     flex: 1,
     minWidth: 0,
-    paddingVertical: 5,
     gap: 7,
   },
 
-  productName: {
+  productTitle: {
     fontFamily: typography.editorial,
-    fontSize: 18,
+    fontSize: 17,
     lineHeight: 23,
     fontWeight: '600',
   },
 
-  productPrice: {
-    fontSize: 15,
+  price: {
+    fontSize: 14,
     fontWeight: '700',
   },
 
-  productReason: {
-    fontSize: 12,
-    lineHeight: 19,
-  },
-
-  detailsButton: {
+  primary: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    minHeight: 39,
-    borderRadius: 20,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginTop: 4,
-    gap: 6,
-  },
-
-  detailsButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
-  sourceLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 7,
-    paddingVertical: 5,
-    minHeight: 32,
+    minHeight: 44,
+    borderRadius: 24,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
   },
 
-  linkText: {
+  buttonText: {
     fontSize: 12,
     fontWeight: '600',
     flexShrink: 1,
-    lineHeight: 18,
   },
 
-  typingRow: {
+  source: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 38,
   },
 
-  typingContent: {
-    gap: 7,
+  link: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 20,
+    flexShrink: 1,
+  },
+
+  footer: {
+    paddingTop: 20,
+    gap: 15,
   },
 
   typingBubble: {
-    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
+    alignSelf: 'flex-start',
     borderWidth: 1,
-    borderRadius: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    borderRadius: 23,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    gap: 7,
   },
 
-  typingDot: {
-    width: 8,
-    height: 8,
+  dot: {
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
 
-  typingLabel: {
-    fontSize: 11,
-    lineHeight: 17,
+  suggestions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+  },
+
+  chip: {
+    borderWidth: 1,
+    borderRadius: 22,
+    minHeight: 40,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    justifyContent: 'center',
   },
 
   recovery: {
     borderWidth: 1,
-    borderRadius: 15,
+    borderRadius: 13,
     padding: 13,
-    gap: 10,
-  },
-
-  errorText: {
-    fontSize: 13,
-    lineHeight: 21,
-  },
-
-  smallError: {
-    fontSize: 11,
-    lineHeight: 17,
-  },
-
-  retryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    gap: 8,
+    gap: 9,
   },
 
   composerArea: {
     borderTopWidth: 1,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 7,
-    gap: 7,
+    padding: 10,
+    gap: 6,
   },
 
   composer: {
     width: '100%',
-    maxWidth: 820,
+    maxWidth: 780,
     alignSelf: 'center',
     borderWidth: 1,
-    borderRadius: 29,
+    borderRadius: 26,
     flexDirection: 'row',
     alignItems: 'flex-end',
     padding: 6,
-    gap: 8,
+    gap: 6,
   },
 
   input: {
     flex: 1,
     minWidth: 0,
-    minHeight: 46,
+    minHeight: 42,
     maxHeight: 112,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
     fontSize: 15,
-    lineHeight: 23,
+    lineHeight: 22,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
   },
 
-  sendButton: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  send: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2100,23 +2016,22 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 15,
     textAlign: 'center',
-    paddingHorizontal: 10,
   },
 
   navigation: {
-    borderTopWidth: 1,
     flexDirection: 'row',
-    paddingHorizontal: 5,
-    paddingTop: 9,
-    paddingBottom: 8,
+    borderTopWidth: 1,
+    paddingHorizontal: 4,
+    paddingVertical: 8,
   },
 
   navItem: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minHeight: 46,
+    minHeight: 43,
+    gap: 5,
   },
 
   navLabel: {
@@ -2128,36 +2043,57 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 26,
-    paddingVertical: 22,
-    gap: 18,
+    padding: 25,
+    gap: 17,
   },
 
-  welcomeTitle: {
-    fontFamily: typography.editorial,
-    fontSize: 34,
-    fontWeight: '600',
-    textAlign: 'center',
+  historyContent: {
+    width: '100%',
+    maxWidth: 700,
+    alignSelf: 'center',
+    padding: 17,
+    gap: 14,
   },
 
-  welcomeSubtitle: {
-    fontSize: 15,
-    lineHeight: 25,
-    maxWidth: 420,
-    textAlign: 'center',
+  memory: {
+    borderWidth: 1,
+    borderRadius: 15,
+    padding: 15,
+    gap: 10,
   },
 
-  authButton: {
-    minHeight: 49,
-    minWidth: 200,
-    paddingHorizontal: 20,
-    borderRadius: 26,
+  sectionHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
   },
 
-  authButtonText: {
+  historyItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 13,
+    padding: 10,
+    gap: 5,
+  },
+
+  historyOpen: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 45,
+  },
+
+  historyTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
+  },
+
+  secondaryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
