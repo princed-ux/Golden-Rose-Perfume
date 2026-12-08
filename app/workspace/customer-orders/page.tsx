@@ -563,6 +563,10 @@ function OrderCard({
         </span>
       </header>
 
+      <Link href={`${ROUTE}/${encodeURIComponent(order.reference)}`} className={button}>
+        Open order and review products <ArrowRight size={17} />
+      </Link>
+
       {/* CUSTOMER CONTACT INFORMATION */}
 
       <section className="grid gap-3 rounded-xl bg-gr-surface-alt p-4 sm:grid-cols-2">
@@ -652,7 +656,7 @@ function OrderCard({
 
           <div className="flex flex-wrap justify-between gap-2">
             <span className="text-sm text-gr-muted">
-              Original enquiry total
+              Current product subtotal
             </span>
 
             <strong>
@@ -686,13 +690,7 @@ function OrderCard({
 
       {order.status === 'contacted' ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <OrderAction
-            id={order.id}
-            command="enquiry"
-            status="confirmed"
-            label="Confirm order request"
-            confirmation="The customer’s request has been reviewed and confirmed."
-          />
+          <Link href={`${ROUTE}/${encodeURIComponent(order.reference)}`} className={button}>Review availability and confirm</Link>
 
           <OrderAction
             id={order.id}
@@ -991,4 +989,3 @@ export default function CustomerOrdersPage({
     </Suspense>
   );
 }
-

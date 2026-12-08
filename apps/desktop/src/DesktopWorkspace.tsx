@@ -49,6 +49,7 @@ import {
 } from "../../../src/domain/workspace-delegation";
 
 import { Register } from "./Register";
+import { AmaraLivePanel } from "./AmaraLivePanel";
 import { registerStorage } from "./storage";
 
 import {
@@ -222,6 +223,7 @@ const ownerOnlyModules =
     "permissions",
     "settings",
     "audit",
+    "assistant",
   ]);
 
 /* =========================================================
@@ -1327,8 +1329,7 @@ function DesktopAssistant({
       )}
 
       <p className="gd-section-note">
-        Amara currently provides guided assistance.
-        Live AI business analysis is not connected.
+        These are static workspace instructions. Use the live Amara panel above for business analysis.
       </p>
     </section>
   );
@@ -1492,11 +1493,15 @@ function NativeModule({
       );
 
     case "assistant":
+      if (staff.role !== "owner") return <p role="alert">Owner access required.</p>;
       return (
-        <DesktopAssistant
-          allowed={allowed}
-          navigate={navigate}
-        />
+        <div className="gd-section">
+          <AmaraLivePanel api={api} staff={staff} key={staff.id} />
+          <details>
+            <summary>Workspace help and shortcuts</summary>
+            <DesktopAssistant allowed={allowed} navigate={navigate} />
+          </details>
+        </div>
       );
 
     case "pos":

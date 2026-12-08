@@ -5,12 +5,14 @@ import { findCatalogProducts } from '@/src/lib/golden-rose/edge';
 import { createClient } from '@/src/lib/supabase/server';
 
 import {
-  createWhatsAppLink,
+  normalizeWhatsAppNumber,
   MAX_BAG_LINES,
   parseBag,
   resolveBag,
   type BagItem,
 } from '@/src/lib/customer/bag';
+
+import { buildOrderRequestMessage, resolveOrderSiteOrigin } from '@/src/lib/customer/order-link';
 
 import { validEmail } from '@/src/lib/customer/auth-policy';
 
@@ -21,7 +23,7 @@ import {
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const REFERENCE = /^GR-WA-[0-9]{7,20}$/;
+const REFERENCE = /^GR-WA-[0-9]{7,18}$/;
 
 type CheckoutResult =
   | {
@@ -77,37 +79,10 @@ function savedBagItem(value: unknown): value is BagItem {
   );
 }
 
-function withEnquiryReference(
-  href: string,
-  reference: string,
-): string | null {
-  try {
-    const url = new URL(href);
-
-    if (
-      url.protocol !== 'https:' ||
-      url.hostname !== 'wa.me'
-    ) {
-      return null;
-    }
-
-    const message = url.searchParams.get('text');
-
-    if (!message) {
-      return null;
-    }
-
-    url.searchParams.set(
-      'text',
-      `${message}\n\nEnquiry reference: ${reference}\nPlease include this reference in your reply.`,
-    );
-
-    const linked = url.toString();
-
-    return linked.length <= 7500 ? linked : null;
-  } catch {
-    return null;
-  }
+function orderHref(number: string, reference: string, origin: string) {
+  const phone = normalizeWhatsAppNumber(number);
+  if (!phone || !REFERENCE.test(reference)) return null;
+  return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(buildOrderRequestMessage(reference, origin));
 }
 
 /**
@@ -182,7 +157,7 @@ export async function prepareCheckout(
     };
   }
 
-  if (!destination) {
+  if (!destination || !normalizeWhatsAppNumber(destination.number)) {
     return {
       error:
         'The store has not configured an active WhatsApp checkout contact.',
@@ -219,18 +194,11 @@ export async function prepareCheckout(
     };
   }
 
-  const previewHref = createWhatsAppLink(
-    destination.number,
-    resolved.items,
-    resolved.totalMinor,
-    contact,
-  );
-
-  if (!previewHref || previewHref.length > 7200) {
-    return {
-      error:
-        'Your WhatsApp message is too long. Shorten the delivery details or split your bag.',
-    };
+  let origin: string;
+  try {
+    origin = resolveOrderSiteOrigin(process.env.NEXT_PUBLIC_SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  } catch {
+    return { error: 'The order-link address is not configured correctly.' };
   }
 
   try {
@@ -309,24 +277,23 @@ export async function prepareCheckout(
       };
     }
 
-    const currentHref = createWhatsAppLink(
-      destination.number,
-      saved.items,
-      saved.totalMinor,
-      contact,
-    );
-
-    const href =
-      currentHref &&
-      withEnquiryReference(
-        currentHref,
-        saved.reference,
-      );
+    const requested = new Map(lines.map(line => [line.variantId, line.quantity]));
+    const seen = new Set<string>();
+    let total = 0;
+    for (const item of saved.items) {
+      if (seen.has(item.variantId) || requested.get(item.variantId) !== item.quantity)
+        return { error: 'The saved order differs from your bag. Check My Orders before retrying.' };
+      seen.add(item.variantId);
+      total += item.priceMinor * item.quantity;
+    }
+    if (!Number.isSafeInteger(total) || total !== saved.totalMinor)
+      return { error: 'The saved total could not be verified.' };
+    const href = orderHref(destination.number, saved.reference, origin);
 
     if (!href) {
       return {
         error:
-          `Enquiry ${saved.reference} was saved, but its WhatsApp link is too long. Please shorten the details before retrying.`,
+          `Order ${saved.reference} was saved, but its WhatsApp link could not be generated.`,
       };
     }
 

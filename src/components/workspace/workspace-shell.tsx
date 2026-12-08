@@ -16,6 +16,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { signOutStaff } from '@/app/staff/login/actions';
+import { askOwnerAmara, type AmaraScope } from '@/app/workspace/assistant/actions';
 
 import type { StaffRole } from '@/src/lib/golden-rose/contracts';
 import { canViewModule } from '@/src/domain/permissions';
@@ -151,6 +152,7 @@ type ConversationEntry = {
   question: string;
   answer: string;
   module?: WorkspaceModuleId;
+  source?: string;
 };
 
 function PanelTitle({
@@ -332,6 +334,12 @@ function AmaraPanel({
   const [message, setMessage] = useState('');
   const [history, setHistory] = useState<ConversationEntry[]>([]);
   const log = useRef<HTMLDivElement>(null);
+  const [scope, setScope] = useState<AmaraScope>('general');
+  const [days, setDays] = useState(30);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current += 1; }, []);
 
   const topics = amaraTopics.filter(topic =>
     canViewModule(role, topic.id),
@@ -343,34 +351,46 @@ function AmaraPanel({
     }
   }, [history]);
 
-  function ask(
-    question: string,
-    topic?: (typeof amaraTopics)[number],
-  ) {
+  async function ask(question: string, topic?: (typeof amaraTopics)[number]) {
     const text = question.trim();
-    if (!text) return;
-
-    const matchedTopic =
-      topic ??
-      topics.find(item => item.match.test(text));
-
-    setHistory(items => [
-      ...items.slice(-19),
-      {
-        question: text,
-        answer:
-          matchedTopic?.answer ??
-          'Choose one of the suggested questions for guidance. Amara is not yet connected to a live AI model.',
-        module: matchedTopic?.id,
-      },
-    ]);
-
+    if (!text || text.length > 1200 || inFlight.current) return;
+    const matchedTopic = topic ?? topics.find(item => item.match.test(text));
     setMessage('');
+    if (!live) {
+      setHistory(items => [...items.slice(-19), {
+        question: text,
+        answer: matchedTopic?.answer ?? 'Select a suggested question to preview workspace guidance.',
+        module: matchedTopic?.id,
+      }]);
+      return;
+    }
+    if (role !== 'owner') return;
+    const requestedScope: AmaraScope = topic?.id === 'reports' || topic?.id === 'invoices'
+      ? 'finance' : topic?.id === 'inventory' ? 'inventory' : topic ? 'general' : scope;
+    const current = generation.current;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      const result = await askOwnerAmara({ question: text, scope: requestedScope, days });
+      if (current !== generation.current) return;
+      setHistory(items => [...items.slice(-19), {
+        question: text,
+        answer: result.ok ? result.answer : result.message,
+        source: result.ok ? result.source : undefined,
+        module: matchedTopic?.id,
+      }]);
+    } catch {
+      if (current === generation.current) setHistory(items => [...items.slice(-19), {
+        question: text, answer: 'Live Amara could not complete your request. Please retry.',
+      }]);
+    } finally {
+      if (current === generation.current) { inFlight.current = false; setBusy(false); }
+    }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    ask(message);
+    void ask(message);
   }
 
   return (
@@ -391,7 +411,7 @@ function AmaraPanel({
         </div>
 
         <span className="owner-amara-mode">
-          {live ? 'Guided help' : 'Guided preview'}
+          {live ? 'Live assistant' : 'Guided preview'}
         </span>
       </header>
 
@@ -400,11 +420,23 @@ function AmaraPanel({
           <strong>Hello. How can I help?</strong>
 
           <p>
-            Get guidance on your business workspace.
-            Live AI reporting and voice features are not connected yet.
+            {live ? 'Ask about verified business reports or operational guidance. Amara is read-only; do not enter personal or bank details.' : 'Preview workspace guidance.'}
           </p>
         </div>
 
+        {live && (
+          <div className="owner-amara-intro">
+            <label>Data source <select disabled={busy} value={scope} onChange={event => setScope(event.target.value as AmaraScope)}>
+              <option value="general">Business guidance</option>
+              <option value="finance">Finance</option>
+              <option value="inventory">Inventory</option>
+            </select></label>
+            {scope === 'finance' && <label> Report period <select disabled={busy} value={days} onChange={event => setDays(Number(event.target.value))}>
+              <option value={1}>Today</option><option value={7}>7 days</option><option value={30}>30 days</option><option value={365}>365 days</option>
+            </select></label>}
+            <button type="button" disabled={busy || !history.length} onClick={() => setHistory([])}>Clear conversation</button>
+          </div>
+        )}
         <div
           className="owner-amara-topics"
           aria-label="Suggested questions"
@@ -413,7 +445,8 @@ function AmaraPanel({
             <button
               key={topic.id}
               type="button"
-              onClick={() => ask(topic.label, topic)}
+              disabled={busy}
+              onClick={() => { void ask(topic.label, topic); }}
             >
               <topic.icon
                 size={16}
@@ -451,6 +484,7 @@ function AmaraPanel({
                 {entry.answer}
               </p>
 
+              {entry.source && <p className="owner-amara-answer" style={{fontSize: '0.75rem'}}>{entry.source}</p>}
               {entry.module && (
                 <button
                   type="button"
@@ -469,6 +503,7 @@ function AmaraPanel({
           ))}
         </div>
 
+        {busy && <p role="status">Amara is checking your request…</p>}
         <form
           className="owner-amara-form"
           onSubmit={submit}
@@ -484,14 +519,15 @@ function AmaraPanel({
             id="owner-amara-question"
             value={message}
             onChange={event => setMessage(event.target.value)}
-            placeholder="Ask a guided question…"
-            maxLength={240}
+            placeholder={live ? "Ask Amara…" : "Ask a guided question…"}
+            disabled={busy}
+            maxLength={1200}
           />
 
           <button
             type="submit"
             aria-label="Send question"
-            disabled={!message.trim()}
+            disabled={busy || !message.trim()}
           >
             <Send
               size={16}
@@ -648,7 +684,7 @@ function WorkspaceFrame({
     ? routeModule === 'overview'
     : selected.id === 'overview';
 
-  const showAmara = canViewModule(role, 'assistant');
+  const showAmara = role === 'owner' && canViewModule(role, 'assistant');
 
   const matches = visible.filter(item =>
     (item.label + ' ' + item.summary)
@@ -1281,7 +1317,7 @@ function WorkspaceFrame({
             </button>
 
             <AmaraPanel
-              key={role}
+              key={`${role}:${live}`}
               role={role}
               openModule={openModule}
               live={live}

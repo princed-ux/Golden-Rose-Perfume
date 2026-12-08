@@ -484,7 +484,7 @@ function OrderCard({
           </Text>
 
           <Text style={ui.small}>
-            Original enquiry total
+            {order.status === 'confirmed' ? 'Reviewed product subtotal' : 'Requested product subtotal'}
           </Text>
         </View>
 
@@ -535,7 +535,7 @@ function OrderCard({
           />
 
           <Text style={ui.sectionTitle}>
-            Requested products
+            {order.status === 'confirmed' ? 'Confirmed products' : 'Requested products'}
           </Text>
 
           {order.items.map(item => (
@@ -785,8 +785,8 @@ function CustomerOrderHistory({
         </Text>
 
         <Text style={ui.muted}>
-          Follow your requests, invoices,
-          verified payments and delivery progress.
+          Follow your reviewed products, final invoices,
+          verified bank transfers and delivery progress.
         </Text>
 
         <View

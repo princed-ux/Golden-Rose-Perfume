@@ -68,6 +68,7 @@ import {
 } from '../lib/customer-delivery';
 
 import { SHOP_PATH } from '../lib/shopping-routes';
+import { buildOrderRequestMessage, resolveOrderSiteOrigin } from '../lib/order-link';
 import { WhatsAppIcon } from '../components/whatsapp-icon';
 
 import {
@@ -503,6 +504,7 @@ function ShoppingBagContent({
     setBusy(true);
 
     try {
+      const orderSiteOrigin = resolveOrderSiteOrigin(process.env.EXPO_PUBLIC_SITE_URL);
       /* ===============================================
          VERIFY ACTIVE CUSTOMER SESSION
       =============================================== */
@@ -765,6 +767,18 @@ function ShoppingBagContent({
          CHECK DATABASE-RETURNED PRICES
       =============================================== */
 
+      if (
+        enquiry.status === 'cancelled' ||
+        enquiry.status === 'confirmed'
+      ) {
+        setNotice(
+          `Request ${enquiry.reference}: ${orderStatusLabel(enquiry.status)}. Contact the store or start a separate request if necessary.`,
+        );
+
+        return;
+      }
+
+
       const verifiedByVariant = new Map(
         verifiedLines.map(line => [
           line.variantId,
@@ -795,16 +809,6 @@ function ShoppingBagContent({
         );
       }
 
-      if (
-        enquiry.status === 'cancelled' ||
-        enquiry.status === 'confirmed'
-      ) {
-        setNotice(
-          `Request ${enquiry.reference}: ${orderStatusLabel(enquiry.status)}. Contact the store or start a separate request if necessary.`,
-        );
-
-        return;
-      }
 
       ensureUnchangedBag();
 
@@ -816,55 +820,7 @@ function ShoppingBagContent({
          PREPARE WHATSAPP ORDER MESSAGE
       =============================================== */
 
-      const descriptions =
-        enquiry.items.map((item, index) => {
-          const size =
-            item.sizeMl
-              ? ` (${item.sizeMl} ml)`
-              : '';
-
-          const sku =
-            item.sku
-              ? ` — SKU: ${clean(item.sku)}`
-              : '';
-
-          const lineTotal =
-            item.priceMinor * item.quantity;
-
-          return (
-            `${index + 1}. ${clean(item.name)}${size}${sku}\n` +
-
-            `${item.quantity} × ${formatPrice(item.priceMinor)} = ${formatPrice(lineTotal)}`
-          );
-        });
-
-      const orderMessage = [
-        'Hello Golden Rose Perfume.',
-
-        'I would like to order the following fragrances:',
-
-        `Order request reference: ${enquiry.reference}`,
-
-        `Customer: ${customerName}`,
-
-        `Phone: ${customerPhone}`,
-
-        customerEmail
-          ? `Email: ${customerEmail}`
-          : '',
-
-        ...descriptions,
-
-        `Estimated product total: ${formatPrice(enquiry.totalMinor)}`,
-
-        deliveryNote
-          ? `Delivery: ${deliveryNote}`
-          : '',
-
-        'Please confirm availability, delivery and payment details.',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
+      const orderMessage = buildOrderRequestMessage(enquiry.reference, orderSiteOrigin);
 
       ensureUnchangedBag();
 
@@ -875,7 +831,7 @@ function ShoppingBagContent({
 
       if (!controller.signal.aborted) {
         setNotice(
-          `Request ${enquiry.reference} is saved. Complete the conversation in WhatsApp. This is not a payment confirmation.`,
+          `Order ${enquiry.reference} is saved. Send the prepared link on WhatsApp and wait for Golden Rose to confirm availability and the amount payable.`,
         );
       }
 
@@ -967,7 +923,7 @@ function ShoppingBagContent({
           </Text>
 
           <Text style={ui.small}>
-            Estimated product total:
+            {lastEnquiry.status === 'confirmed' ? 'Reviewed product subtotal:' : 'Estimated product total:'}
             {' '}
             {formatPrice(lastEnquiry.totalMinor)}
           </Text>
@@ -1477,10 +1433,7 @@ function ShoppingBagContent({
               </Text>
 
               <Text style={ui.small}>
-                Your request will be saved with
-                Golden Rose before WhatsApp opens.
-                The store uses your reference to review
-                your selected products and delivery details.
+                Your request is saved before WhatsApp opens. Send the order link, wait for Golden Rose to confirm available products and the final invoice, then transfer the confirmed amount to the store's bank account.
               </Text>
             </View>
           </View>
@@ -1527,13 +1480,7 @@ function ShoppingBagContent({
           </Pressable>
 
           <Text style={ui.small}>
-            Your contact information, delivery
-            instructions and selected products will
-            be recorded by Golden Rose and included
-            in your WhatsApp message.
-
-            An enquiry is not proof of payment
-            or an official receipt.
+            Your full order is saved securely. Only the reference and order link are included in WhatsApp. No online payment is collected. Wait for the final invoice and bank-transfer instructions.
           </Text>
 
           <Button

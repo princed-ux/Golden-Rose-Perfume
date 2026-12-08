@@ -1,8 +1,8 @@
+
 'use server';
 
-import {
-  redirect,
-} from 'next/navigation';
+import { redirect } from 'next/navigation';
+import { cookies } from 'next/headers';
 
 import {
   createClient,
@@ -23,12 +23,18 @@ import type {
 
 /* =========================================================
    GOLDEN ROSE — STAFF AUTHENTICATION
-   ========================================================= */
+========================================================= */
 
 const STAFF_ONLY_MESSAGE =
   'This area is for authorized staff only. ' +
   'Customers should use customer login. ' +
   'If you are an employee, contact the owner to activate your staff access.';
+
+const ORDER_RETURN_COOKIE =
+  'gr-order-return';
+
+const ORDER_REFERENCE =
+  /^GR-WA-[0-9]{7,18}$/;
 
 export async function signInStaff(
   _: OperationResult,
@@ -49,7 +55,6 @@ export async function signInStaff(
   ) {
     return {
       status: 'error',
-
       message:
         'Enter your work email and password.',
     };
@@ -63,11 +68,13 @@ export async function signInStaff(
 
     /* AUTHENTICATE WITH SUPABASE */
 
-    const { data, error } =
-      await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
+    const {
+      data,
+      error,
+    } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
 
     if (error || !data.session) {
       console.error(
@@ -139,11 +146,12 @@ export async function signInStaff(
 
         return {
           status: 'error',
-
           message: STAFF_ONLY_MESSAGE,
         };
 
-      } else if (passwordState === 'store_unavailable') {
+      } else if (
+        passwordState === 'store_unavailable'
+      ) {
         await supabase.auth.signOut({
           scope: 'local',
         });
@@ -169,11 +177,8 @@ export async function signInStaff(
 
       } else {
         /*
-         * Successful authentication does not grant
-         * employee access by itself.
-         *
-         * Verify the role against the protected
-         * staff-session service.
+         * Authentication alone does not authorize
+         * the employee to access the workspace.
          */
 
         const role =
@@ -188,21 +193,60 @@ export async function signInStaff(
 
           return {
             status: 'error',
-
             message: STAFF_ONLY_MESSAGE,
           };
         }
 
-        /*
-         * The authenticated role determines the
-         * initial workspace destination.
-         * Individual module permissions are checked
-         * separately within the workspace.
-         */
-
         destination =
           getRoleHome(role) +
           '?notice=signed-in';
+
+        /* =========================================
+           RESTORE THE REQUESTED WHATSAPP ORDER
+
+           Only an owner can be redirected to an
+           individual owner order-review page.
+
+           The destination is constructed internally.
+           Arbitrary URLs cannot be supplied.
+        ========================================= */
+
+        const cookieStore =
+          await cookies();
+
+        const requestedOrder =
+          cookieStore.get(
+            ORDER_RETURN_COOKIE,
+          )?.value;
+
+        if (
+          role === 'owner' &&
+          requestedOrder &&
+          ORDER_REFERENCE.test(requestedOrder)
+        ) {
+          destination =
+            '/workspace/customer-orders/' +
+            encodeURIComponent(requestedOrder);
+        }
+
+        if (requestedOrder !== undefined) {
+          cookieStore.set(
+            ORDER_RETURN_COOKIE,
+            '',
+            {
+              httpOnly: true,
+
+              secure:
+                process.env.NODE_ENV === 'production',
+
+              sameSite: 'lax',
+
+              path: '/staff/login',
+
+              maxAge: 0,
+            },
+          );
+        }
       }
 
     } catch {
@@ -236,16 +280,37 @@ export async function signInStaff(
   redirect(destination);
 }
 
+
 /* =========================================================
    STAFF SIGN OUT
-   ========================================================= */
+========================================================= */
 
 export async function signOutStaff() {
   const supabase = await createClient();
 
-  const { error } = await supabase.auth.signOut({
-    scope: 'local',
-  });
+  const { error } =
+    await supabase.auth.signOut({
+      scope: 'local',
+    });
+
+  const cookieStore = await cookies();
+
+  cookieStore.set(
+    ORDER_RETURN_COOKIE,
+    '',
+    {
+      httpOnly: true,
+
+      secure:
+        process.env.NODE_ENV === 'production',
+
+      sameSite: 'lax',
+
+      path: '/staff/login',
+
+      maxAge: 0,
+    },
+  );
 
   redirect(
     error

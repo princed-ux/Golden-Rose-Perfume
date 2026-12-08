@@ -19,8 +19,8 @@ export function AmaraLivePanel({ api, staff }: AmaraLivePanelProps) {
   const inFlight = useRef(false);
   const generation = useRef(0);
   const nextId = useRef(0);
-  const finance = ["owner", "manager", "accountant"].includes(staff.role);
-  const inventory = ["owner", "manager", "inventory_staff"].includes(staff.role);
+  const finance = staff.role === "owner";
+  const inventory = staff.role === "owner";
 
   useEffect(() => {
     generation.current += 1;
@@ -35,7 +35,7 @@ export function AmaraLivePanel({ api, staff }: AmaraLivePanelProps) {
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = question.trim();
-    if (!value || value.length > 1200 || inFlight.current) return;
+    if (staff.role !== "owner" || !value || value.length > 1200 || inFlight.current) return;
     const actualScope = scope === "finance" && !finance || scope === "inventory" && !inventory ? "general" : scope;
     const current = generation.current;
     const id = ++nextId.current;
@@ -45,7 +45,7 @@ export function AmaraLivePanel({ api, staff }: AmaraLivePanelProps) {
     setMessages(previous => [...previous.slice(-19), { id, question: value }]);
     try {
       const access = await api.verify();
-      if (access.kind !== "staff" || access.staff.id !== staff.id || access.staff.role !== staff.role) throw new ApiError("Your session changed. Sign in again.", 401);
+      if (access.kind !== "staff" || access.staff.id !== staff.id || access.staff.role !== "owner") throw new ApiError("Your session changed. Sign in again.", 401);
       const result = await api.edge<Answer>("amara", undefined, { question: value, scope: actualScope, days });
       if (!result || result.ok !== true || typeof result.answer !== "string" || !result.answer.trim() || typeof result.source !== "string" || result.scope !== actualScope || !Number.isFinite(Date.parse(result.asOf))) throw new ApiError("Amara returned an incomplete response.");
       if (generation.current === current) setMessages(previous => previous.map(message => message.id === id ? { ...message, result } : message));
@@ -59,6 +59,7 @@ export function AmaraLivePanel({ api, staff }: AmaraLivePanelProps) {
     }
   }
 
+  if (staff.role !== "owner") return <p role="alert">Owner access required.</p>;
   return (
     <section className="panel" aria-label="Amara AI">
       <header>
