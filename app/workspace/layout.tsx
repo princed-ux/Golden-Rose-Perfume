@@ -1,17 +1,11 @@
-
 import {
   Suspense,
   type ReactNode,
 } from 'react';
 
-import Link from 'next/link';
-
-import { redirect } from 'next/navigation';
-
 import {
-  Sparkles,
-  ArrowRight,
-} from 'lucide-react';
+  redirect,
+} from 'next/navigation';
 
 import {
   getStaffAccess,
@@ -51,13 +45,21 @@ import {
 
 import './page.css';
 
-/* =====================================================
-   GOLDEN ROSE — BUSINESS WORKSPACE
-===================================================== */
+/* =========================================================
+   GOLDEN ROSE PERFUME
+   AUTHENTICATED BUSINESS WORKSPACE
+   ========================================================= */
 
 interface WorkspaceLayoutProps {
   children: ReactNode;
 }
+
+/* =========================================================
+   WORKSPACE ENTRY POINT
+
+   Preserve Suspense protection for Next.js
+   Cache Components and runtime session checks.
+   ========================================================= */
 
 export default function WorkspaceLayout({
   children,
@@ -67,6 +69,7 @@ export default function WorkspaceLayout({
       fallback={
         <p
           className="container page-spacing"
+
           role="status"
         >
           Verifying staff access…
@@ -80,45 +83,9 @@ export default function WorkspaceLayout({
   );
 }
 
-/* =====================================================
-   VERIFIED OWNER ASSISTANT SHORTCUT
-===================================================== */
-
-function LiveAssistantShortcut() {
-  return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gr-border bg-gr-surface p-3 sm:px-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <Sparkles
-          size={21}
-          className="shrink-0"
-        />
-
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">
-            Amara business intelligence
-          </p>
-
-          <p className="text-xs leading-5 text-gr-muted">
-            Ask questions using verified business reports.
-          </p>
-        </div>
-      </div>
-
-      <Link
-        href="/workspace/assistant"
-        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-gr-border px-4 py-2 text-sm font-medium"
-      >
-        Open live Amara
-
-        <ArrowRight size={16} />
-      </Link>
-    </div>
-  );
-}
-
-/* =====================================================
+/* =========================================================
    AUTHENTICATED WORKSPACE
-===================================================== */
+   ========================================================= */
 
 async function AuthenticatedWorkspace({
   children,
@@ -126,16 +93,29 @@ async function AuthenticatedWorkspace({
   const staff =
     await getStaffAccess();
 
-  /* Preserve existing staff enrollment,
-     suspension and session protection. */
+  /* =======================================================
+     AUTHENTICATION AND SESSION SECURITY
+
+     Preserve verified identity, temporary password
+     enrollment, suspended account handling and
+     existing employee login redirects.
+     ======================================================= */
 
   if ('reason' in staff) {
-    if (staff.reason === 'unavailable') {
-      return <StaffAccessUnavailable />;
+    if (
+      staff.reason === 'unavailable'
+    ) {
+      return (
+        <StaffAccessUnavailable />
+      );
     }
 
-    if (staff.reason === 'password') {
-      redirect('/staff/change-password');
+    if (
+      staff.reason === 'password'
+    ) {
+      redirect(
+        '/staff/change-password',
+      );
     }
 
     redirect(
@@ -153,9 +133,15 @@ async function AuthenticatedWorkspace({
   const isOwner =
     role === 'owner';
 
-  /* =================================================
-     VERIFIED INDIVIDUAL PERMISSIONS
-  ================================================= */
+  /* =======================================================
+     EMPLOYEE-SPECIFIC PERMISSIONS
+
+     Existing role-based modules remain available
+     according to their original authorization policy.
+
+     New delegated wholesale and dispatch access
+     requires a verified permission response.
+     ======================================================= */
 
   const access =
     await loadMyPermissions();
@@ -164,6 +150,7 @@ async function AuthenticatedWorkspace({
     delegatedNavigation(
       {
         userId,
+
         role,
       },
 
@@ -172,16 +159,28 @@ async function AuthenticatedWorkspace({
         : null,
     );
 
-  const liveAssistantAllowed =
-    isOwner &&
-    access.ok &&
-    access.data.userId === userId &&
-    access.data.role === 'owner' &&
-    access.data.assistantAllowed === true;
+  /* =======================================================
+     BUSINESS WORKSPACE
 
-  /* =================================================
-     EXISTING BUSINESS SHELL
-  ================================================= */
+     Preserve the existing application shell, including:
+
+       - Executive Overview
+       - Staff profiles
+       - Original role-based navigation
+       - Delegated wholesale and dispatch modules
+       - Owner-only permission administration
+       - Mobile navigation
+       - Search and notifications
+       - Amara assistant
+       - Existing theme and responsive design
+       - Staff sign-out
+
+     Wholesale financial reporting is displayed only
+     for an authenticated business owner.
+
+     The reporting service independently rechecks
+     authorization before returning financial data.
+     ======================================================= */
 
   return (
     <WorkspaceNavigationAccess
@@ -189,19 +188,22 @@ async function AuthenticatedWorkspace({
     >
       <WorkspaceShell
         staffRole={role}
+
         displayName={displayName}
       >
+        {/* Staff sign-in notification */}
+
         <Suspense fallback={null}>
           <SignedInToast
             destination="workspace"
           />
         </Suspense>
 
-        {liveAssistantAllowed && (
-          <LiveAssistantShortcut />
-        )}
+        {/* Existing workspace page */}
 
         {children}
+
+        {/* Owner-only wholesale financial reporting */}
 
         {isOwner && (
           <Suspense fallback={null}>
@@ -212,11 +214,21 @@ async function AuthenticatedWorkspace({
         )}
       </WorkspaceShell>
 
-      {/* Preserve the existing calculator.
-          Its state is scoped to the staff identity. */}
+      {/* =================================================
+          FLOATING BUSINESS CALCULATOR
+
+          Available across authenticated staff routes.
+
+          The saved position is scoped to the employee.
+          Calculations remain separate from sales,
+          payment records and financial transactions.
+
+          Amara retains its existing launcher.
+          ================================================= */}
 
       <FloatingCalculator
         key={userId}
+
         staffId={userId}
       />
     </WorkspaceNavigationAccess>
