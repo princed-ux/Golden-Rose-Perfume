@@ -1,795 +1,765 @@
 
 'use server';
 
-import { cookies, headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import {
+  findCatalogProducts,
+} from '@/src/lib/golden-rose/edge';
 
 import {
-  createClient as createSupabaseClient,
-} from '@supabase/supabase-js';
+  UUID,
+} from '@/src/lib/golden-rose/contracts';
 
 import {
   createClient,
 } from '@/src/lib/supabase/server';
 
 import {
-  getSupabaseConfig,
-} from '@/src/lib/supabase/config';
+  normalizeWhatsAppNumber,
+  MAX_BAG_LINES,
+  parseBag,
+  resolveBag,
+  type BagItem,
+} from '@/src/lib/customer/bag';
 
 import {
-  issueRecoveryProof,
-  RECOVERY_MAX_AGE_SECONDS,
-  recoverySigningKey,
-  validRecoveryProof,
-} from '@/src/lib/customer/recovery-proof';
+  buildOrderRequestMessage,
+  resolveOrderSiteOrigin,
+} from '@/src/lib/customer/order-link';
 
 import {
-  RECOVERY_CODE_PATTERN,
-  RECOVERY_COOKIE,
-  newPasswordError,
-  resolveAuthOrigin,
   validEmail,
-  type AuthResult,
-  type CustomerAuthMode,
 } from '@/src/lib/customer/auth-policy';
 
-/* =====================================================
-   GOLDEN ROSE — CUSTOMER AUTHENTICATION
-===================================================== */
+import {
+  getCheckoutWhatsAppContact,
+} from '@/src/lib/customer/whatsapp-contacts';
 
-const RECOVERY_EMAIL_COOKIE =
-  'gr-recovery-email';
+/* =========================================================
+   GOLDEN ROSE PERFUME
+   WHATSAPP CHECKOUT
 
-const RECOVERY_EMAIL_MAX_AGE =
-  15 * 60;
+   Use the existing shared UUID validator.
 
-const failure = (
-  message: string,
-): AuthResult => ({
-  message,
-  error: true,
-});
+   Preserve order idempotency, server-side pricing,
+   publication checks and enquiry verification.
 
-/*
- * Never log passwords, email addresses,
- * recovery codes or session credentials.
- */
+   Stock is independently enforced inside Supabase.
+========================================================= */
 
-function logAuthFailure(
-  operation: string,
-  error: {
-    status?: number;
-    code?: string;
-    name?: string;
-  } | null,
-) {
-  console.error(
-    '[Golden Rose auth]',
-    operation,
-    {
-      status: error?.status ?? null,
-      code:
-        error?.code ??
-        'missing_session_or_transport',
-      type: error?.name ?? 'unknown',
-    },
-  );
-}
+const REFERENCE =
+  /^GR-WA-[0-9]{7,18}$/;
 
-function field(
+type CheckoutResult =
+  | {
+      error: string;
+      href?: never;
+      reference?: never;
+      totalMinor?: never;
+    }
+  | {
+      href: string;
+      reference: string;
+      totalMinor: number;
+      error?: never;
+    };
+
+/* =========================================================
+   READ SAFE FORM VALUES
+========================================================= */
+
+function text(
   form: FormData,
   key: string,
-) {
-  const value = form.get(key);
+): string {
+  const value =
+    form.get(key);
 
   return typeof value === 'string'
-    ? value
+    ? value.trim()
     : '';
 }
 
-async function callbackUrl(
-  mode?: 'confirm' | 'recovery',
-) {
-  const origin = resolveAuthOrigin(
-    process.env.NEXT_PUBLIC_SITE_URL,
-    (await headers()).get('host'),
-  );
+/* =========================================================
+   VALIDATE DATABASE-SAVED ORDER ITEMS
+========================================================= */
 
-  if (!origin) return null;
-
-  const url = new URL(
-    '/auth/callback',
-    origin,
-  );
-
-  if (mode) {
-    url.searchParams.set(
-      'mode',
-      mode,
-    );
+function savedBagItem(
+  value: unknown,
+): value is BagItem {
+  if (
+    !value ||
+    typeof value !== 'object'
+  ) {
+    return false;
   }
 
-  return url.toString();
+  const item =
+    value as Partial<BagItem>;
+
+  return (
+    typeof item.variantId === 'string' &&
+
+    UUID.test(item.variantId) &&
+
+    typeof item.name === 'string' &&
+
+    item.name.length > 0 &&
+
+    typeof item.slug === 'string' &&
+
+    Number.isSafeInteger(
+      item.quantity,
+    ) &&
+
+    (item.quantity ?? 0) >= 1 &&
+
+    (item.quantity ?? 0) <= 20 &&
+
+    Number.isSafeInteger(
+      item.priceMinor,
+    ) &&
+
+    (item.priceMinor ?? -1) >= 0 &&
+
+    (
+      item.sizeMl === null ||
+
+      (
+        typeof item.sizeMl === 'number' &&
+
+        Number.isFinite(
+          item.sizeMl,
+        )
+      )
+    ) &&
+
+    (
+      item.sku === null ||
+
+      typeof item.sku === 'string'
+    )
+  );
 }
 
-/* =====================================================
-   CUSTOMER AUTHENTICATION ACTION
-===================================================== */
+/* =========================================================
+   GENERATE THE WHATSAPP MANAGEMENT LINK
+========================================================= */
 
-export async function submitCustomerAuth(
-  mode: CustomerAuthMode,
-  _: AuthResult,
-  form: FormData,
-): Promise<AuthResult> {
-  if (
-    ![
-      'login',
-      'register',
-      'forgot-password',
-      'verify-recovery',
-      'reset-password',
-    ].includes(mode)
-  ) {
-    return failure(
-      'This sign-in request is invalid.',
+function orderHref(
+  number: string,
+
+  reference: string,
+
+  origin: string,
+) {
+  const phone =
+    normalizeWhatsAppNumber(
+      number,
     );
+
+  if (
+    !phone ||
+    !REFERENCE.test(reference)
+  ) {
+    return null;
   }
 
-  const email =
-    field(form, 'email')
-      .trim()
-      .toLowerCase();
+  return (
+    'https://wa.me/' +
 
-  const password =
-    field(form, 'password');
+    phone +
 
-  if (
-    mode !== 'reset-password' &&
-    !validEmail(email)
-  ) {
-    return failure(
-      'Enter a valid email address.',
-    );
-  }
+    '?text=' +
 
-  if (
-    mode === 'login' &&
-    (
-      !password ||
-      password.length > 256
+    encodeURIComponent(
+
+      buildOrderRequestMessage(
+        reference,
+        origin,
+      ),
+
     )
-  ) {
-    return failure(
-      'Enter your password.',
+  );
+}
+
+/* =========================================================
+   PREPARE CUSTOMER ORDER ENQUIRY
+
+   This action:
+
+   1. Validates the shopping bag.
+   2. Validates the existing request identifier.
+   3. Validates customer contact information.
+   4. Retrieves the configured WhatsApp contact.
+   5. Retrieves current product prices.
+   6. Saves the order using the existing database RPC.
+   7. Verifies the saved database response.
+   8. Returns the management link.
+
+   This does not charge the customer or deduct stock.
+========================================================= */
+
+export async function prepareCheckout(
+  form: FormData,
+): Promise<CheckoutResult> {
+
+  /* =====================================================
+     SHOPPING BAG VALIDATION
+  ===================================================== */
+
+  const lines =
+    parseBag(
+
+      text(form, 'bag'),
+
+      MAX_BAG_LINES + 1,
+
     );
+
+  if (!lines.length) {
+    return {
+      error:
+        'Add a fragrance to your bag first.',
+    };
   }
 
   if (
-    mode === 'register' ||
-    mode === 'reset-password'
+    lines.length > MAX_BAG_LINES
   ) {
-    const passwordError =
-      newPasswordError(
-        password,
-        field(form, 'confirmPassword'),
-      );
-
-    if (passwordError) {
-      return failure(passwordError);
-    }
+    return {
+      error:
+        'Reduce the number of fragrances in your bag before continuing.',
+    };
   }
 
-  let destination =
-    '/account/dashboard';
+  /* =====================================================
+     ORDER REQUEST IDENTIFIER
+
+     FIX: Standard UUIDs have the correct five-group
+     structure. Reuse the existing shared validator.
+
+     Never generate a replacement identifier on every
+     server retry. That would weaken idempotency.
+  ===================================================== */
+
+  const requestKey =
+    text(form, 'requestKey');
+
+  if (
+    !UUID.test(requestKey)
+  ) {
+    return {
+      error:
+        'The order request could not be initialized. Reload checkout and try again.',
+    };
+  }
+
+  /* =====================================================
+     CUSTOMER CONTACT INFORMATION
+  ===================================================== */
+
+  const contact = {
+
+    name:
+      text(form, 'name'),
+
+    phone:
+      text(form, 'phone'),
+
+    email:
+      text(form, 'email'),
+
+    delivery:
+      text(form, 'delivery'),
+
+  };
+
+  const phoneDigits =
+    contact.phone.replace(
+      /\D/g,
+      '',
+    );
+
+  if (
+
+    !contact.name ||
+
+    contact.name.length > 120 ||
+
+    !/^\+?[\d ()-]{7,30}$/
+      .test(contact.phone) ||
+
+    phoneDigits.length < 7 ||
+
+    phoneDigits.length > 15 ||
+
+    (
+      contact.email &&
+
+      !validEmail(
+        contact.email,
+      )
+    ) ||
+
+    contact.delivery.length > 240
+
+  ) {
+    return {
+      error:
+        'Check your name, phone number, email and delivery details.',
+    };
+  }
+
+  /* =====================================================
+     STORE WHATSAPP CONTACT
+  ===================================================== */
+
+  let destination;
 
   try {
-    const supabase =
+
+    destination =
+      await getCheckoutWhatsAppContact();
+
+  } catch {
+
+    return {
+      error:
+        'Golden Rose WhatsApp checkout is temporarily unavailable. Please try again.',
+    };
+
+  }
+
+  if (
+
+    !destination ||
+
+    !normalizeWhatsAppNumber(
+      destination.number,
+    )
+
+  ) {
+
+    return {
+      error:
+        'The store has not configured an active WhatsApp checkout contact.',
+    };
+
+  }
+
+  /* =====================================================
+     CURRENT CATALOGUE PRICES
+  ===================================================== */
+
+  let resolved:
+    ReturnType<typeof resolveBag>;
+
+  try {
+
+    const products =
+      await findCatalogProducts(
+
+        lines.map(
+          line => line.variantId,
+        ),
+
+        true,
+
+      );
+
+    resolved =
+      resolveBag(
+        lines,
+        products,
+      );
+
+  } catch {
+
+    return {
+      error:
+        'Current prices could not be checked. Please retry.',
+    };
+
+  }
+
+  if (
+    resolved.unavailable.length
+  ) {
+
+    return {
+      error:
+        'An item is no longer available. Review your shopping bag before continuing.',
+    };
+
+  }
+
+  if (
+    resolved.totalMinor === null
+  ) {
+
+    return {
+      error:
+        'The estimated total could not be calculated. Reduce the bag quantity.',
+    };
+
+  }
+
+  /* =====================================================
+     OFFICIAL WEBSITE ADDRESS
+  ===================================================== */
+
+  let origin: string;
+
+  try {
+
+    origin =
+      resolveOrderSiteOrigin(
+
+        process.env.NEXT_PUBLIC_SITE_URL ||
+
+        'https://goldenroseperfume.com.ng',
+
+      );
+
+  } catch {
+
+    return {
+      error:
+        'The Golden Rose order-link address is not configured correctly.',
+    };
+
+  }
+
+  /* =====================================================
+     AUTHORITATIVE DATABASE ORDER CREATION
+  ===================================================== */
+
+  try {
+
+    const client =
       await createClient();
 
-    /* CUSTOMER LOGIN */
+    const {
+      data,
+      error,
+    } =
+      await client.rpc(
 
-    if (mode === 'login') {
-      const { data, error } =
-        await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
+        'gr_whatsapp_enquiry_create',
 
-      if (error || !data.session) {
-        logAuthFailure(
-          'customer_password_sign_in',
-          error,
-        );
+        {
 
-        if (
-          error?.code ===
-          'email_not_confirmed'
-        ) {
-          return failure(
-            'Check your email to confirm your account before signing in.',
-          );
-        }
+          p_payload: {
 
-        if (error?.status === 429) {
-          return failure(
-            'Too many sign-in attempts. Wait and try again.',
-          );
-        }
+            ...contact,
 
-        if (!error?.status) {
-          return failure(
-            'Could not connect to Golden Rose sign-in. Check your internet connection and try again.',
-          );
-        }
+            requestKey,
 
-        if (error.status >= 500) {
-          return failure(
-            'Golden Rose sign-in is having a service issue. Please try again shortly.',
-          );
-        }
+            items: lines,
 
-        return failure(
-          'Your email or password was not accepted.',
-        );
-      }
-
-      const store = await cookies();
-
-      store.delete(RECOVERY_COOKIE);
-      store.delete(RECOVERY_EMAIL_COOKIE);
-
-      destination =
-        '/account/dashboard?notice=signed-in';
-    }
-
-    /* CUSTOMER REGISTRATION */
-
-    else if (mode === 'register') {
-      const emailRedirectTo =
-        await callbackUrl('confirm');
-
-      if (!emailRedirectTo) {
-        return failure(
-          'Account registration is unavailable on this website address.',
-        );
-      }
-
-      const name =
-        field(form, 'name').trim();
-
-      if (name.length > 120) {
-        return failure(
-          'Use at most 120 characters for your name.',
-        );
-      }
-
-      const { data, error } =
-        await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo,
-            data: name
-              ? { full_name: name }
-              : undefined,
           },
-        });
 
-      if (error) {
-        logAuthFailure(
-          'customer_registration',
-          error,
-        );
+        },
 
-        if (
-          error.code === 'user_already_exists' ||
-          error.code === 'email_exists'
-        ) {
-          return {
-            message:
-              'If a confirmation is needed, check your inbox. You can also sign in or request a password reset.',
-          };
-        }
+      );
 
-        if (
-          error.code === 'weak_password'
-        ) {
-          return failure(
-            'Choose a stronger password.',
-          );
-        }
+    /* ===================================================
+       SAFE DATABASE ERROR HANDLING
+    =================================================== */
 
-        return failure(
-          'Registration could not be completed. Try again or request a password reset if you already have an account.',
-        );
-      }
-
-      if (!data.session) {
-        return {
-          message:
-            'Check your inbox for the confirmation link, then sign in.',
-        };
-      }
-
-      const store = await cookies();
-
-      store.delete(RECOVERY_COOKIE);
-      store.delete(RECOVERY_EMAIL_COOKIE);
-    }
-
-    /* =================================================
-       STEP 1 — REQUEST PASSWORD RECOVERY
-
-       Automatically open the verification screen.
-       Do not disclose whether an account exists.
-    ================================================= */
-
-    else if (mode === 'forgot-password') {
-      const redirectTo =
-        await callbackUrl('recovery');
-
-      if (!redirectTo) {
-        return failure(
-          'Password recovery is unavailable on this website address.',
-        );
-      }
-
-      /*
-       * Do not initiate a recovery process if
-       * the server cannot securely complete it.
-       */
-
-      if (!recoverySigningKey()) {
-        logAuthFailure(
-          'recovery_signing_key_unavailable',
-          null,
-        );
-
-        return failure(
-          'Password recovery is temporarily unavailable. Please contact Golden Rose support.',
-        );
-      }
-
-      const { error } =
-        await supabase.auth.resetPasswordForEmail(
-          email,
-          { redirectTo },
-        );
+    if (error) {
 
       if (
-        error &&
-        error.code !== 'user_not_found'
-      ) {
-        logAuthFailure(
-          'request_customer_recovery',
-          error,
-        );
 
-        return failure(
-          error.status === 429
-            ? 'Wait before requesting another reset email.'
-            : 'The reset email could not be requested. Try again later.',
-        );
-      }
-
-      const store = await cookies();
-
-      store.delete(RECOVERY_COOKIE);
-
-      /*
-       * Keep the email out of the URL and
-       * browser history.
-       *
-       * This cookie is not authorization.
-       * Supabase must still verify the OTP.
-       */
-
-      store.set(
-        RECOVERY_EMAIL_COOKIE,
-        email,
-        {
-          httpOnly: true,
-          secure: redirectTo.startsWith('https:'),
-          sameSite: 'lax',
-          path: '/',
-          maxAge: RECOVERY_EMAIL_MAX_AGE,
-        },
-      );
-
-      destination =
-        '/account/verify-recovery';
-    }
-
-    /* =================================================
-       STEP 2 — VERIFY EXACTLY SIX DIGITS
-    ================================================= */
-
-    else if (mode === 'verify-recovery') {
-      const token =
-        field(form, 'code').trim();
-
-      if (!RECOVERY_CODE_PATTERN.test(token)) {
-        return failure(
-          'Enter the six-digit code from your email.',
-        );
-      }
-
-      const callback =
-        await callbackUrl('recovery');
-
-      const key =
-        recoverySigningKey();
-
-      if (!callback || !key) {
-        return failure(
-          'Password recovery is temporarily unavailable.',
-        );
-      }
-
-      const { data, error } =
-        await supabase.auth.verifyOtp({
-          email,
-          token,
-          type: 'recovery',
-        });
-
-      if (error?.status === 429) {
-        return failure(
-          'Too many attempts. Wait and try again.',
-        );
-      }
-
-      if (error || !data.session) {
-        logAuthFailure(
-          'verify_customer_recovery',
-          error,
-        );
-
-        return failure(
-          'The code is invalid or expired. Check the latest email or request a new code.',
-        );
-      }
-
-      const claims =
-        await supabase.auth.getClaims();
-
-      const sessionId =
-        claims.data?.claims.session_id;
-
-      const proof =
-        !claims.error &&
-        typeof sessionId === 'string' &&
-        data.user &&
-        data.user.id === claims.data?.claims.sub
-
-          ? issueRecoveryProof(
-              data.user,
-              sessionId,
-              key,
-            )
-
-          : null;
-
-      if (!proof) {
-        return failure(
-          'The reset session could not be verified. Request a new reset email.',
-        );
-      }
-
-      const store =
-        await cookies();
-
-      store.set(
-        RECOVERY_COOKIE,
-        proof,
-        {
-          httpOnly: true,
-          secure: callback.startsWith('https:'),
-          sameSite: 'lax',
-          path: '/',
-          maxAge: RECOVERY_MAX_AGE_SECONDS,
-        },
-      );
-
-      store.delete(
-        RECOVERY_EMAIL_COOKIE,
-      );
-
-      destination =
-        '/account/reset-password';
-    }
-
-    /* =================================================
-       STEP 3 — SAVE NEW PASSWORD
-
-       A regular signed-in session alone must
-       never authorize this recovery action.
-    ================================================= */
-
-    else {
-      const store =
-        await cookies();
-
-      const key =
-        recoverySigningKey();
-
-      const marker =
-        store.get(RECOVERY_COOKIE)?.value;
-
-      if (!key || !marker) {
-        return failure(
-          'This reset session expired. Request a new password reset email.',
-        );
-      }
-
-      const [claims, identity] =
-        await Promise.all([
-          supabase.auth.getClaims(),
-          supabase.auth.getUser(),
-        ]);
-
-      const sessionId =
-        claims.data?.claims.session_id;
-
-      const user =
-        identity.data.user;
-
-      if (
-        claims.error ||
-        identity.error ||
-        typeof sessionId !== 'string' ||
-        !user ||
-        user.id !== claims.data?.claims.sub ||
-        !validRecoveryProof(
-          marker,
-          user,
-          sessionId,
-          key,
+        [
+          'PGRST202',
+          '42883',
+        ].includes(
+          error.code ?? '',
         )
+
       ) {
-        return failure(
-          'This reset session expired. Request a new password reset email.',
-        );
+
+        return {
+          error:
+            'Order services are temporarily unavailable. Please contact Golden Rose.',
+        };
+
       }
 
-      const { error } =
-        await supabase.auth.updateUser({
-          password,
-        });
+      /* STOCK LIMIT VIOLATION */
 
-      if (error) {
-        logAuthFailure(
-          'update_recovered_password',
-          error,
-        );
+      if (
+        error.code === '23514'
+      ) {
 
-        return failure(
-          error.code === 'weak_password'
-            ? 'Choose a stronger password.'
-            : 'Your password could not be updated. Request a new reset email and try again.',
-        );
+        return {
+          error:
+            'Some fragrances no longer have enough stock for your requested quantity. Return to your bag, reduce the quantity and try again.',
+        };
+
       }
 
-      store.delete(RECOVERY_COOKIE);
-      store.delete(RECOVERY_EMAIL_COOKIE);
+      /* REAL AUTHENTICATION EXPIRATION */
 
-      destination =
-        '/account/dashboard?notice=password-updated';
+      if (
+        error.code === '28000'
+      ) {
+
+        return {
+          error:
+            'Your account session has expired. Sign in again before preparing your order.',
+        };
+
+      }
+
+      /* EXISTING CONTACT RATE LIMIT */
+
+      if (
+        error.code === 'P0001'
+      ) {
+
+        return {
+          error:
+            'This contact has reached the enquiry limit. Please contact the store directly.',
+        };
+
+      }
+
+      /* IDEMPOTENCY CONFLICT */
+
+      if (
+        error.code === '23505'
+      ) {
+
+        return {
+          error:
+            'This order reference has already been used. Check your existing orders before starting a new request.',
+        };
+
+      }
+
+      /* INVALID OR CHANGED PRODUCT DETAILS */
+
+      if (
+        error.code === '22023'
+      ) {
+
+        return {
+          error:
+            'Your selection or contact details changed. Review the bag and retry.',
+        };
+
+      }
+
+      console.error(
+        '[Golden Rose checkout] enquiry creation failed',
+        {
+          code:
+            error.code ?? 'unknown',
+        },
+      );
+
+      return {
+        error:
+          'Your enquiry could not be recorded. Nothing has been charged. Please retry.',
+      };
+
     }
+
+    /* ===================================================
+       VALIDATE THE SAVED ORDER RESPONSE
+    =================================================== */
+
+    const saved =
+      data as {
+
+        reference?: unknown;
+
+        totalMinor?: unknown;
+
+        status?: unknown;
+
+        items?: unknown;
+
+      } | null;
+
+    if (
+
+      !saved ||
+
+      typeof saved.reference !== 'string' ||
+
+      !REFERENCE.test(
+        saved.reference,
+      ) ||
+
+      saved.status !== 'prepared' ||
+
+      !Number.isSafeInteger(
+        saved.totalMinor,
+      ) ||
+
+      typeof saved.totalMinor !== 'number' ||
+
+      saved.totalMinor < 0 ||
+
+      !Array.isArray(
+        saved.items,
+      ) ||
+
+      saved.items.length !== lines.length ||
+
+      !saved.items.every(
+        savedBagItem,
+      )
+
+    ) {
+
+      return {
+        error:
+          'The enquiry response could not be verified. Check My Orders before trying again.',
+      };
+
+    }
+
+    /* ===================================================
+       VERIFY EACH SAVED VARIANT AND QUANTITY
+    =================================================== */
+
+    const requested =
+      new Map(
+
+        lines.map(
+          line => [
+            line.variantId,
+            line.quantity,
+          ],
+        ),
+
+      );
+
+    const seen =
+      new Set<string>();
+
+    let total = 0;
+
+    for (
+      const item of saved.items
+    ) {
+
+      if (
+
+        seen.has(
+          item.variantId,
+        ) ||
+
+        requested.get(
+          item.variantId,
+        ) !== item.quantity
+
+      ) {
+
+        return {
+          error:
+            'The saved order differs from your bag. Check My Orders before retrying.',
+        };
+
+      }
+
+      seen.add(
+        item.variantId,
+      );
+
+      total +=
+
+        item.priceMinor *
+
+        item.quantity;
+
+    }
+
+    /* ===================================================
+       VERIFY EXACT SAVED TOTAL
+    =================================================== */
+
+    if (
+
+      !Number.isSafeInteger(total) ||
+
+      total !== saved.totalMinor
+
+    ) {
+
+      return {
+        error:
+          'The saved total could not be verified.',
+      };
+
+    }
+
+    /* ===================================================
+       GENERATE FINAL WHATSAPP ORDER LINK
+    =================================================== */
+
+    const href =
+      orderHref(
+
+        destination.number,
+
+        saved.reference,
+
+        origin,
+
+      );
+
+    if (!href) {
+
+      return {
+        error:
+          `Order ${saved.reference} was saved, but its WhatsApp link could not be generated.`,
+      };
+
+    }
+
+    /* ===================================================
+       SUCCESSFUL ORDER ENQUIRY
+    =================================================== */
+
+    return {
+
+      href,
+
+      reference:
+        saved.reference,
+
+      totalMinor:
+        saved.totalMinor,
+
+    };
 
   } catch (error) {
+
     console.error(
-      '[Golden Rose auth] customer action exception',
+
+      '[Golden Rose checkout] service exception',
+
       {
+
         type:
           error instanceof Error
             ? error.name
             : 'unknown',
+
       },
+
     );
-
-    return failure(
-      'Account services are temporarily unavailable. Check your connection and try again.',
-    );
-  }
-
-  /*
-   * Next.js redirect throws a navigation signal.
-   * Keep it outside the try/catch.
-   */
-
-  redirect(destination);
-}
-
-/* =====================================================
-   CUSTOMER SIGN OUT
-===================================================== */
-
-export async function signOutCustomer():
-  Promise<AuthResult> {
-  try {
-    const supabase =
-      await createClient();
-
-    const { error } =
-      await supabase.auth.signOut({
-        scope: 'local',
-      });
-
-    if (error) {
-      return failure(
-        'Sign-out could not be confirmed. Try again.',
-      );
-    }
-
-    const store =
-      await cookies();
-
-    store.delete(RECOVERY_COOKIE);
-    store.delete(RECOVERY_EMAIL_COOKIE);
-
-  } catch {
-    return failure(
-      'Sign-out could not be confirmed. Try again.',
-    );
-  }
-
-  redirect(
-    '/account/login?notice=signed-out',
-  );
-}
-
-/* =====================================================
-   CUSTOMER SELF-SERVICE ACCOUNT DELETION
-
-   Preserve existing password confirmation,
-   identity checks and backend authorization.
-===================================================== */
-
-export async function deleteCustomerAccount(
-  _: AuthResult,
-  form: FormData,
-): Promise<
-  AuthResult & {
-    deletedId?: string;
-  }
-> {
-  const confirmation =
-    field(form, 'confirmation');
-
-  if (
-    confirmation !== 'DELETE MY ACCOUNT'
-  ) {
-    return failure(
-      'Type DELETE MY ACCOUNT to confirm.',
-    );
-  }
-
-  const password =
-    field(form, 'password');
-
-  if (
-    !password ||
-    password.length > 256
-  ) {
-    return failure(
-      'Enter your current password.',
-    );
-  }
-
-  try {
-    const session =
-      await createClient();
-
-    const identity =
-      await session.auth.getUser();
-
-    const user =
-      identity.data.user;
-
-    if (
-      identity.error ||
-      !user?.email ||
-      !user.email_confirmed_at ||
-      user.is_anonymous
-    ) {
-      return failure(
-        'Sign in with your verified customer email before deleting your account.',
-      );
-    }
-
-    const { url, publishableKey } =
-      getSupabaseConfig();
-
-    const verification =
-      createSupabaseClient(
-        url,
-        publishableKey,
-        {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false,
-            detectSessionInUrl: false,
-          },
-        },
-      );
-
-    const { data, error } =
-      await verification.auth.signInWithPassword({
-        email: user.email,
-        password,
-      });
-
-    if (error?.status === 429) {
-      return failure(
-        'Too many attempts. Wait before trying again.',
-      );
-    }
-
-    if (
-      error ||
-      !data.session ||
-      data.user?.id !== user.id
-    ) {
-      return failure(
-        'Your password could not be verified. Reset it by email if you need to establish a password.',
-      );
-    }
-
-    const result =
-      await verification.rpc(
-        'gr_customer_delete_account',
-        {
-          p_confirmation:
-            confirmation,
-        },
-      );
-
-    if (
-      result.error ||
-      result.data?.deleted !== true
-    ) {
-      await verification.auth
-        .signOut({ scope: 'local' })
-        .catch(() => null);
-
-      if (result.error?.code === '42501') {
-        return failure(
-          'This account cannot be deleted through customer settings. Contact Golden Rose for help.',
-        );
-      }
-
-      if (result.error?.code === '55000') {
-        return failure(
-          'Golden Rose must review records attached to this account. Contact the store for help.',
-        );
-      }
-
-      return failure(
-        'Account deletion could not be confirmed. Contact Golden Rose if the problem continues.',
-      );
-    }
-
-    await session.auth
-      .signOut({ scope: 'local' })
-      .catch(() => null);
-
-    const store =
-      await cookies();
-
-    store.delete(RECOVERY_COOKIE);
-    store.delete(RECOVERY_EMAIL_COOKIE);
 
     return {
-      message:
-        'Your customer account was deleted.',
-      deletedId:
-        user.id,
+      error:
+        'Could not reach order enquiries. No payment was made. Check your connection and retry.',
     };
 
-  } catch {
-    return failure(
-      'Account services are temporarily unavailable. Try again shortly.',
-    );
   }
+
 }
