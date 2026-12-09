@@ -1,12 +1,13 @@
+
 import type { ReactNode } from 'react';
 
-import Image from 'next/image';
 import Link from 'next/link';
 
 import {
   ArrowLeft,
   ArrowUpRight,
   BriefcaseBusiness,
+  ShieldCheck,
 } from 'lucide-react';
 
 import {
@@ -14,178 +15,44 @@ import {
 } from '@/src/components/customer-auth-form';
 
 import './page.css';
-import './login/scent.css';
 
-import '@/src/components/account-access.css';
+/* =====================================================
+   GOLDEN ROSE PERFUME
+   CUSTOMER ACCOUNT ACCESS
 
-/* =========================================================
-   GOLDEN ROSE PERFUME — CUSTOMER AUTHENTICATION
-   ========================================================= */
+   The public header is supplied by PublicHeaderBridge
+   using the same SiteHeader as the storefront.
+
+   Login and registration use a centered form rather
+   than a large editorial image or split-screen layout.
+===================================================== */
 
 const copy = {
   login: {
-    image: '/assets/hero/hero-01.png',
+    eyebrow: 'YOUR GOLDEN ROSE ACCOUNT',
 
-    imageAlt:
-      'A red fragrance bottle with a sculpted gold cap beside a crimson rose',
-
-    eyebrow: 'Customer sign in',
-
-    heading: 'Welcome',
-
-    accent: 'back.',
+    heading: 'Welcome back',
 
     description:
-      'Sign in to continue your Golden Rose fragrance journey.',
+      'Sign in to access your account, saved fragrances and order history.',
   },
 
   register: {
-    image: '/assets/hero/hero-03.png',
+    eyebrow: 'JOIN GOLDEN ROSE',
 
-    imageAlt:
-      'A ruby glass perfume bottle with a gold cap surrounded by red roses',
-
-    eyebrow: 'Customer registration',
-
-    heading: 'Make it',
-
-    accent: 'yours.',
+    heading: 'Create your account',
 
     description:
-      'Create your Golden Rose account and discover your next signature scent.',
+      'Discover fragrances, save your favourites and manage your orders.',
   },
 };
 
-type AuthMode = keyof typeof copy;
+type AuthMode =
+  keyof typeof copy;
 
-/* =========================================================
-   EXISTING FRAGRANCE ANIMATION
-   ========================================================= */
-
-const trails = [
-  'M-45 754 C142 735 308 655 262 548 S109 439 166 322 S329 175 403 30',
-
-  'M-38 720 C123 735 297 615 220 507 S109 420 182 309 S341 211 450 -25',
-
-  'M-36 784 C167 762 340 678 300 565 S146 459 214 339 S410 208 485 2',
-];
-
-const particles = [
-  {
-    left: '13%',
-    top: '57%',
-    animationDelay: '-1s',
-  },
-  {
-    left: '23%',
-    top: '47%',
-    animationDelay: '-6s',
-  },
-  {
-    left: '31%',
-    top: '29%',
-    animationDelay: '-3s',
-  },
-  {
-    left: '37%',
-    top: '55%',
-    animationDelay: '-8s',
-  },
-  {
-    left: '42%',
-    top: '21%',
-    animationDelay: '-4s',
-  },
-  {
-    left: '58%',
-    top: '35%',
-    animationDelay: '-9s',
-  },
-  {
-    left: '72%',
-    top: '16%',
-    animationDelay: '-2s',
-  },
-];
-
-function FragranceMotion({
-  mode,
-}: {
-  mode: AuthMode;
-}) {
-  const gradient =
-    'gr-boutique-scent-' + mode;
-
-  return (
-    <div
-      className="gr-boutique__motion"
-      aria-hidden="true"
-    >
-      <svg
-        className="gr-boutique__scent"
-        viewBox="0 0 800 900"
-        preserveAspectRatio="none"
-        focusable="false"
-      >
-        <defs>
-          <linearGradient
-            id={gradient}
-            x1="0%"
-            y1="100%"
-            x2="85%"
-            y2="0%"
-          >
-            <stop
-              offset="0%"
-              stopColor="#c08b48"
-              stopOpacity="0"
-            />
-
-            <stop
-              offset="28%"
-              stopColor="#f1ca83"
-              stopOpacity=".52"
-            />
-
-            <stop
-              offset="64%"
-              stopColor="#fff0cd"
-              stopOpacity=".9"
-            />
-
-            <stop
-              offset="100%"
-              stopColor="#dfb777"
-              stopOpacity="0"
-            />
-          </linearGradient>
-        </defs>
-
-        {trails.map(trail => (
-          <path
-            key={trail}
-            d={trail}
-            pathLength={100}
-            stroke={'url(#' + gradient + ')'}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
-      </svg>
-
-      {particles.map(particle => (
-        <span
-          key={particle.left}
-          className="gr-boutique__particle"
-          style={particle}
-        />
-      ))}
-    </div>
-  );
-}
-
-/* =========================================================
-   CUSTOMER ACCOUNT MODE SWITCHER
-   ========================================================= */
+/* =====================================================
+   SIGN IN / REGISTRATION NAVIGATION
+===================================================== */
 
 function AuthenticationNavigation({
   mode,
@@ -194,8 +61,8 @@ function AuthenticationNavigation({
 }) {
   return (
     <nav
-      className="gr-access-tabs"
-      aria-label="Choose customer account access"
+      className="gr-simple-auth-tabs"
+      aria-label="Customer account access"
     >
       <Link
         href="/account/login"
@@ -222,27 +89,30 @@ function AuthenticationNavigation({
   );
 }
 
-/* =========================================================
-   STAFF ACCESS SHORTCUT
-   ========================================================= */
+/* =====================================================
+   SEPARATE STAFF AUTHENTICATION
+
+   Customer authentication must not be confused
+   with access to the business workspace.
+===================================================== */
 
 function StaffAccessLink() {
   return (
-    <div className="gr-access-staff">
+    <div className="gr-simple-auth-staff">
       <BriefcaseBusiness
-        size={19}
+        size={21}
         strokeWidth={1.6}
         aria-hidden="true"
       />
 
       <div>
-        <p>Are you a staff member?</p>
+        <p>Golden Rose employee?</p>
 
         <Link href="/staff/login">
-          Staff login here
+          Sign in to the staff workspace
 
           <ArrowUpRight
-            size={15}
+            size={14}
             aria-hidden="true"
           />
         </Link>
@@ -251,9 +121,9 @@ function StaffAccessLink() {
   );
 }
 
-/* =========================================================
-   AUTHENTICATION PAGE
-   ========================================================= */
+/* =====================================================
+   FORM-ONLY CUSTOMER AUTHENTICATION PAGE
+===================================================== */
 
 export function CustomerAuthLayout({
   mode,
@@ -262,186 +132,117 @@ export function CustomerAuthLayout({
   mode: AuthMode;
   notice?: ReactNode;
 }) {
-  const content = copy[mode];
+  const content =
+    copy[mode];
 
   return (
-    <main
-      className={
-        'gr-auth gr-boutique gr-boutique--' +
-        mode
-      }
-    >
-      {/* BRAND HEADER */}
-
-      <header className="gr-boutique__header">
-        <Link
-          href="/"
-          className="gr-boutique__brand"
-          aria-label="Golden Rose Perfume homepage"
-        >
-          <Image
-            src="/assets/brand/golden-rose-logo.png"
-            alt=""
-            width={44}
-            height={49}
-            unoptimized
-          />
-
-          <span>
-            GOLDEN ROSE
-
-            <small>
-              BEAUTY OF FRAGRANCE
-            </small>
-          </span>
-        </Link>
+    <main className="gr-auth gr-simple-auth">
+      <div className="gr-simple-auth-container">
 
         <Link
           href="/"
-          className="gr-boutique__back"
-          aria-label="Back to boutique"
+          className="gr-simple-auth-return"
         >
           <ArrowLeft
-            size={15}
+            size={16}
             aria-hidden="true"
           />
 
-          <span>
-            Back to boutique
-          </span>
+          Back to the store
         </Link>
-      </header>
-
-      {/* AUTHENTICATION LAYOUT */}
-
-      <div className="gr-boutique__split">
-
-        {/* EXISTING EDITORIAL IMAGE */}
-
-        <div className="gr-boutique__visual">
-          <figure className="gr-boutique__stage">
-            <div className="gr-boutique__image">
-              <Image
-                src={content.image}
-                alt={content.imageAlt}
-                fill
-                preload
-                sizes="(max-width: 1059px) 100vw, 54vw"
-                className="gr-boutique__photo"
-              />
-            </div>
-
-            <FragranceMotion mode={mode} />
-
-            <figcaption className="gr-boutique__caption">
-              <span>
-                THE ART OF FRAGRANCE
-              </span>
-
-              <p>
-                Every scent
-                <br />
-                <em>tells a story.</em>
-              </p>
-            </figcaption>
-          </figure>
-        </div>
-
-        {/* CUSTOMER ACCESS */}
 
         <section
-          className="gr-boutique__form-zone"
-          aria-labelledby="boutique-title"
+          className="gr-auth-panel gr-simple-auth-panel"
+          aria-labelledby="customer-auth-title"
         >
-          <div className="gr-boutique__glass">
 
-            <AuthenticationNavigation
-              mode={mode}
-            />
+          <AuthenticationNavigation
+            mode={mode}
+          />
 
-            <div className="gr-boutique__intro">
-              <p>{content.eyebrow}</p>
+          <header className="gr-simple-auth-intro">
+            <p className="gr-auth-kicker">
+              {content.eyebrow}
+            </p>
 
-              <h1 id="boutique-title">
-                {content.heading}{' '}
+            <h1 id="customer-auth-title">
+              {content.heading}
+            </h1>
 
-                <em>
-                  {content.accent}
-                </em>
-              </h1>
+            <p className="gr-auth-intro">
+              {content.description}
+            </p>
+          </header>
 
-              <p>
-                {content.description}
-              </p>
-            </div>
+          {notice}
 
-            {/* VISIBLE STAFF SIGN-IN ROUTE */}
+          <CustomerAuthForm
+            key={mode}
+            mode={mode}
+          />
 
-            <StaffAccessLink />
+          <nav
+            className="gr-auth-links gr-simple-auth-links"
+            aria-label="Customer authentication options"
+          >
+            {mode === 'login' ? (
+              <>
+                <Link href="/account/forgot-password">
+                  Forgot your password?
+                </Link>
 
-            {notice}
-
-            {/* CUSTOMER EMAIL AUTHENTICATION */}
-
-            <CustomerAuthForm mode={mode} />
-
-            {/* CUSTOMER ACCOUNT LINKS */}
-
-            <nav
-              className="gr-boutique__links"
-              aria-label="Customer authentication"
-            >
-              {mode === 'login' ? (
-                <>
-                  <Link href="/account/forgot-password">
-                    Forgot your password?
-                  </Link>
-
-                  <p>
-                    New to Golden Rose?{' '}
-
-                    <Link href="/account/register">
-                      Create an account
-
-                      <ArrowUpRight
-                        size={13}
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  </p>
-                </>
-              ) : (
                 <p>
-                  Already have an account?{' '}
+                  Don't have an account?
+                  {' '}
 
-                  <Link href="/account/login">
-                    Sign in
-
-                    <ArrowUpRight
-                      size={13}
-                      aria-hidden="true"
-                    />
+                  <Link href="/account/register">
+                    Create an account
                   </Link>
                 </p>
-              )}
-            </nav>
+              </>
+            ) : (
+              <p>
+                Already have an account?
+                {' '}
 
-            <div className="gr-access-auth-footer">
-              <span>
-                Golden Rose employee?
-              </span>
+                <Link href="/account/login">
+                  Sign in
+                </Link>
+              </p>
+            )}
+          </nav>
 
-              <Link href="/staff/login">
-                Access the business workspace
+          <StaffAccessLink />
 
-                <ArrowUpRight
-                  size={13}
-                  aria-hidden="true"
-                />
-              </Link>
-            </div>
+          <div className="gr-simple-auth-security">
+            <ShieldCheck
+              size={16}
+              aria-hidden="true"
+            />
+
+            <span>
+              Secure customer account access
+            </span>
           </div>
+
         </section>
+
+        <footer className="gr-simple-auth-footer">
+          <span>
+            Golden Rose Perfume
+          </span>
+
+          <div>
+            <Link href="/faq">
+              Help & FAQ
+            </Link>
+
+            <Link href="/contact">
+              Contact
+            </Link>
+          </div>
+        </footer>
+
       </div>
     </main>
   );

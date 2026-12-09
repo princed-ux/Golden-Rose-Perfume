@@ -1,3 +1,4 @@
+
 import {
   useEffect,
   useRef,
@@ -8,6 +9,10 @@ import type {
   SupabaseClient,
 } from '@supabase/supabase-js';
 
+import {
+  resolveOrderSiteOrigin,
+} from './order-link';
+
 /* =====================================================
    GOLDEN ROSE — SHARED AMARA CONVERSATION CONTROLLER
    Compatible with Next.js and Expo React Native.
@@ -16,8 +21,28 @@ import type {
 const PROJECT_URL =
   'https://eixbmsethgrtezhdmgsh.supabase.co';
 
-const WEBSITE =
+/* =====================================================
+   OFFICIAL PUBLIC WEBSITE
+
+   Next.js:
+     NEXT_PUBLIC_SITE_URL
+
+   Expo:
+     EXPO_PUBLIC_SITE_URL
+
+   The previous deployment address is retained only
+   for fallback and migration of saved source links.
+===================================================== */
+
+const LEGACY_WEBSITE =
   'https://golden-rose-perfume.vercel.app';
+
+const WEBSITE =
+  resolveOrderSiteOrigin(
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+
+    process.env.EXPO_PUBLIC_SITE_URL?.trim(),
+  );
 
 const ENDPOINT =
   `${PROJECT_URL}/functions/v1/amara-customer-preview`;
@@ -32,7 +57,7 @@ const MEMORY_TABLE = 'gr_amara_customer_preferences';
 const PAGE_SIZE = 30;
 
 const UUID =
-  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 const STYLES = [
   'woody',
@@ -277,28 +302,94 @@ function parseProducts(
   return result;
 }
 
-function parseSources(
+/* =====================================================
+   TRUSTED PUBLIC WEBSITE SOURCES
+
+   Never accept arbitrary model-generated links.
+
+   Both the official domain and the previous
+   deployment origin are accepted only for approved
+   public website routes.
+
+   Legacy source URLs are normalized to the
+   configured permanent domain without changing
+   the underlying saved conversation.
+
+   Query strings, fragments, lookalike domains,
+   external websites and private workspace routes
+   remain excluded.
+===================================================== */
+
+export function parseSources(
   value: unknown,
 ): string[] {
   if (!Array.isArray(value)) return [];
 
-  const allowed = new Set([
-    WEBSITE,
-    `${WEBSITE}/shop`,
-    `${WEBSITE}/about`,
-    `${WEBSITE}/contact`,
-    `${WEBSITE}/faq`,
-  ]);
+  const allowed =
+    new Map<string, string>();
 
-  return Array.from(
-    new Set(
-      value.filter(
-        (source): source is string =>
-          typeof source === 'string' &&
-          allowed.has(source),
-      ),
-    ),
-  ).slice(0, 5);
+  const paths = [
+    '',
+    '/shop',
+    '/about',
+    '/contact',
+    '/faq',
+  ];
+
+  for (const path of paths) {
+    const canonical =
+      WEBSITE + path;
+
+    allowed.set(
+      canonical,
+
+      canonical,
+    );
+
+    allowed.set(
+      LEGACY_WEBSITE + path,
+
+      canonical,
+    );
+  }
+
+  /*
+   * Both root URL forms are accepted and normalized.
+   */
+
+  allowed.set(
+    WEBSITE + '/',
+
+    WEBSITE,
+  );
+
+  allowed.set(
+    LEGACY_WEBSITE + '/',
+
+    WEBSITE,
+  );
+
+  const result =
+    new Set<string>();
+
+  for (const source of value) {
+    if (typeof source !== 'string') {
+      continue;
+    }
+
+    const canonical =
+      allowed.get(source);
+
+    if (canonical) {
+      result.add(canonical);
+    }
+
+    if (result.size === 5) {
+      break;
+    }
+  }
+
+  return Array.from(result);
 }
 
 function parseAnswer(
@@ -813,12 +904,15 @@ async function requestAmara(
       );
     }
 
-    if (
-      response.status === 401 ||
-      response.status === 403
-    ) {
+    if (response.status === 401) {
       throw new Error(
         'Your session needs refreshing. Please sign in again.',
+      );
+    }
+
+    if (response.status === 403) {
+      throw new Error(
+        'Your account is not authorized to access customer Amara.',
       );
     }
 
@@ -919,8 +1013,13 @@ export function useAmaraSession(
 
   const [ready, setReady] =
     useState(false);
-  const [viewScope, setViewScope] = useState(scope);
-  const ownView = viewScope.client === client && viewScope.userId === userId &&
+
+  const [viewScope, setViewScope] =
+    useState(scope);
+
+  const ownView =
+    viewScope.client === client &&
+    viewScope.userId === userId &&
     viewScope.publishableKey === publishableKey;
 
   function assign(
@@ -959,6 +1058,7 @@ export function useAmaraSession(
     async function restore() {
       await Promise.resolve();
       if (!valid()) return;
+
       setViewScope(initialScope);
       setHistory([]);
       setNextOffset(null);
@@ -970,6 +1070,7 @@ export function useAmaraSession(
       setReady(false);
       setError('');
       setMemoryWarning('');
+
       try {
         const results =
           await Promise.allSettled([
@@ -1173,7 +1274,13 @@ export function useAmaraSession(
   }
 
   function newConversation() {
-    if (lock.current || !ready) return;
+    if (
+      !ownView ||
+      lock.current ||
+      !ready
+    ) {
+      return;
+    }
 
     // Starting a new chat never deletes old chats.
 
