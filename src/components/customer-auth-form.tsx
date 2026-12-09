@@ -4,9 +4,11 @@
 import {
   useActionState,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
+  type RefObject,
 } from 'react';
 
 import {
@@ -23,6 +25,7 @@ import {
 
 import {
   AuthToast,
+  type AuthToastResult,
 } from '@/src/components/auth-toast';
 
 import {
@@ -44,10 +47,6 @@ import {
   type AuthResult,
   type CustomerAuthMode,
 } from '@/src/lib/customer/auth-policy';
-
-/* =====================================================
-   GOLDEN ROSE — CUSTOMER AUTHENTICATION FORM
-===================================================== */
 
 const labels: Record<CustomerAuthMode, string> = {
   login: 'Sign in',
@@ -71,19 +70,96 @@ interface CustomerAuthFormProps {
 }
 
 /* =====================================================
-   SIX-DIGIT VERIFICATION INPUT
+   AUTHENTICATION RESULT PRESENTATION
+===================================================== */
 
-   One accessible input, six visual cells.
+function readableResult(
+  mode: CustomerAuthMode,
+  result: AuthResult,
+): AuthToastResult {
+  let message = result.message;
 
-   Supports:
-   - Manual typing
-   - Full-code clipboard paste
-   - Mobile numeric keyboard
-   - Operating system OTP autofill
-   - Backspace and text selection
-   - Leading zeroes
+  /*
+   * Preserve meaningful authentication errors.
+   * Do not disguise service outages or rate limiting
+   * as invalid credentials.
+   */
+  if (
+    mode === 'login' &&
+    result.error &&
+    (
+      message === 'Your email or password was not accepted.' ||
+      /^invalid login credentials\.?$/i.test(message)
+    )
+  ) {
+    message = 'Invalid email or password.';
+  }
 
-   Never silently truncate an eight-digit code.
+  return {
+    message,
+    error: Boolean(result.error),
+    status: !message
+      ? 'idle'
+      : result.error
+        ? 'error'
+        : 'success',
+  };
+}
+
+function InlineFeedback({
+  result,
+}: {
+  result: AuthToastResult;
+}) {
+  if (!result.message) {
+    return null;
+  }
+
+  const failed =
+    result.error || result.status === 'error';
+
+  return (
+    <p
+      role={failed ? 'alert' : 'status'}
+      className={
+        failed
+          ? 'gr-auth-error'
+          : 'gr-auth-status'
+      }
+      style={{
+        color: failed
+          ? 'var(--gr-theme-danger)'
+          : 'var(--gr-theme-success)',
+
+        background: failed
+          ? 'var(--gr-theme-danger-bg)'
+          : 'var(--gr-theme-success-bg)',
+
+        border: `1px solid ${
+          failed
+            ? 'var(--gr-theme-danger-border)'
+            : 'var(--gr-theme-success-border)'
+        }`,
+
+        borderRadius: 8,
+        padding: '11px 13px',
+        margin: 0,
+        fontSize: 13,
+        lineHeight: 1.6,
+      }}
+    >
+      {result.message}
+    </p>
+  );
+}
+
+/* =====================================================
+   SIX-DIGIT RECOVERY INPUT
+
+   One actual input with six visual cells ensures
+   reliable clipboard paste and mobile autofill.
+
+   Do not truncate an eight-digit code to six digits.
 ===================================================== */
 
 function RecoveryCodeInput({
@@ -98,24 +174,19 @@ function RecoveryCodeInput({
   pending: boolean;
   invalid: boolean;
   onChange: (value: string) => void;
-  inputRef: React.RefObject<HTMLInputElement | null>;
+  inputRef: RefObject<HTMLInputElement | null>;
   autoFocus: boolean;
 }) {
-  const [focused, setFocused] =
-    useState(false);
-
-  const [issue, setIssue] =
-    useState('');
+  const [focused, setFocused] = useState(false);
+  const [issue, setIssue] = useState('');
 
   function update(raw: string) {
-    const value =
-      raw.replace(/\s/g, '');
+    const value = raw.replace(/\s/g, '');
 
     if (!/^[0-9]{0,6}$/.test(value)) {
       setIssue(
         'Enter exactly six numeric digits from your recovery email.',
       );
-
       return;
     }
 
@@ -123,21 +194,17 @@ function RecoveryCodeInput({
     onChange(value);
   }
 
-  function paste(
-    event: ClipboardEvent<HTMLInputElement>,
-  ) {
+  function paste(event: ClipboardEvent<HTMLInputElement>) {
     event.preventDefault();
 
-    const value =
-      event.clipboardData
-        .getData('text')
-        .replace(/\s/g, '');
+    const value = event.clipboardData
+      .getData('text')
+      .replace(/\s/g, '');
 
     if (!RECOVERY_CODE_PATTERN.test(value)) {
       setIssue(
         'Paste the complete six-digit recovery code.',
       );
-
       return;
     }
 
@@ -160,24 +227,19 @@ function RecoveryCodeInput({
           className="gr-recovery-code__cells"
           aria-hidden="true"
         >
-          {Array.from(
-            { length: 6 },
-            (_, index) => (
-              <span
-                key={index}
-                className="gr-recovery-code__cell"
-                data-active={
-                  focused &&
-                  index === Math.min(code.length, 5)
-                }
-                data-filled={
-                  Boolean(code[index])
-                }
-              >
-                {code[index] ?? ''}
-              </span>
-            ),
-          )}
+          {Array.from({ length: 6 }, (_, index) => (
+            <span
+              key={index}
+              className="gr-recovery-code__cell"
+              data-active={
+                focused &&
+                index === Math.min(code.length, 5)
+              }
+              data-filled={Boolean(code[index])}
+            >
+              {code[index] ?? ''}
+            </span>
+          ))}
         </div>
 
         <input
@@ -194,21 +256,11 @@ function RecoveryCodeInput({
           value={code}
           disabled={pending}
           autoFocus={autoFocus}
-          aria-invalid={
-            invalid || Boolean(issue)
-          }
-          aria-describedby={
-            'customer-recovery-hint'
-          }
-          onFocus={() =>
-            setFocused(true)
-          }
-          onBlur={() =>
-            setFocused(false)
-          }
-          onChange={event =>
-            update(event.target.value)
-          }
+          aria-invalid={invalid || Boolean(issue)}
+          aria-describedby="customer-recovery-hint"
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={event => update(event.target.value)}
           onPaste={paste}
           className="gr-recovery-code__input"
         />
@@ -220,10 +272,7 @@ function RecoveryCodeInput({
       </small>
 
       {issue && (
-        <p
-          className="gr-auth-error"
-          role="alert"
-        >
+        <p className="gr-auth-error" role="alert">
           {issue}
         </p>
       )}
@@ -232,67 +281,74 @@ function RecoveryCodeInput({
 }
 
 /* =====================================================
-   SHARED AUTHENTICATION FORM
+   MAIN CUSTOMER AUTHENTICATION FORM
 ===================================================== */
 
 export function CustomerAuthForm({
   mode,
   initialEmail = '',
 }: CustomerAuthFormProps) {
-  const [result, action, pending] =
-    useActionState(
-      submitCustomerAuth.bind(null, mode),
-      INITIAL_AUTH_RESULT,
-    );
+  const [result, action, pending] = useActionState(
+    submitCustomerAuth.bind(null, mode),
+    INITIAL_AUTH_RESULT,
+  );
 
-  const [email, setEmail] =
-    useState(initialEmail);
-
-  const [code, setCode] =
-    useState('');
-
-  const [show, setShow] =
-    useState(false);
-
-  const [edited, setEdited] =
-    useState(false);
-
-  const codeInput =
-    useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState(initialEmail);
+  const [code, setCode] = useState('');
+  const [show, setShow] = useState(false);
 
   /*
-   * Prevent multiple automatic submissions of
-   * the same code, including React Strict Mode
-   * effect re-execution.
+   * Suppress the previous response when the customer
+   * edits the form or begins a new submission.
+   *
+   * Do not reset a boolean "edited" flag on submit:
+   * doing so can expose the previous error before
+   * the new authentication response is returned.
    */
+  const [suppressedResult, setSuppressedResult] =
+    useState<AuthResult | null>(null);
 
-  const submitted =
-    useRef<string | null>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const submitted = useRef<string | null>(null);
 
-  const verifying =
-    mode === 'verify-recovery';
+  const verifying = mode === 'verify-recovery';
 
   const newPassword =
     mode === 'register' ||
     mode === 'reset-password';
 
+  const feedback = useMemo(() => {
+    if (
+      pending ||
+      result === suppressedResult ||
+      !result.message
+    ) {
+      return null;
+    }
+
+    return readableResult(mode, result);
+  }, [mode, pending, result, suppressedResult]);
+
   const credentialError =
-    !edited &&
-    Boolean(result.error) &&
-    /email|password/i.test(result.message);
+    Boolean(feedback?.error) &&
+    /email|password|credentials/i.test(
+      feedback?.message ?? '',
+    );
 
   const codeError =
-    verifying &&
-    !edited &&
-    Boolean(result.error);
+    verifying && Boolean(feedback?.error);
 
-  /* ===================================================
-     AUTOMATIC OTP SUBMISSION
+  function hidePreviousFeedback() {
+    setSuppressedResult(result);
+  }
 
-     requestSubmit preserves native form validation
-     and the existing ActionStateForm submission lock.
-  =================================================== */
-
+  /*
+   * Verify automatically after all six digits have
+   * been entered or pasted.
+   *
+   * Prevent duplicate automatic submissions, including
+   * repeated effect execution in React Strict Mode.
+   */
   useEffect(() => {
     if (
       !verifying ||
@@ -303,36 +359,23 @@ export function CustomerAuthForm({
       return;
     }
 
-    const form =
-      codeInput.current?.form;
+    const form = codeInput.current?.form;
 
-    if (
-      !form ||
-      !form.checkValidity()
-    ) {
+    if (!form || !form.checkValidity()) {
       return;
     }
 
     const attempt =
-      email.trim().toLowerCase() +
-      ':' +
-      code;
+      `${email.trim().toLowerCase()}:${code}`;
 
     if (submitted.current === attempt) {
       return;
     }
 
-    submitted.current =
-      attempt;
+    submitted.current = attempt;
 
     form.requestSubmit();
-
-  }, [
-    verifying,
-    pending,
-    email,
-    code,
-  ]);
+  }, [verifying, pending, email, code]);
 
   function updateEmail(value: string) {
     if (verifying && value !== email) {
@@ -341,7 +384,7 @@ export function CustomerAuthForm({
     }
 
     setEmail(value);
-    setEdited(true);
+    hidePreviousFeedback();
   }
 
   function updateCode(value: string) {
@@ -350,12 +393,17 @@ export function CustomerAuthForm({
     }
 
     setCode(value);
-    setEdited(true);
+    hidePreviousFeedback();
   }
 
   return (
     <div className="gr-auth-form">
-      <AuthToast result={result} />
+
+      {/* ONLY DISPLAY THE CURRENT COMPLETED RESPONSE */}
+
+      {feedback && (
+        <AuthToast result={feedback} />
+      )}
 
       <ActionStateForm
         pending={pending}
@@ -363,21 +411,17 @@ export function CustomerAuthForm({
         className="gr-auth-form"
         aria-busy={pending}
         onSubmit={() => {
-          setEdited(false);
+          hidePreviousFeedback();
 
           if (verifying) {
             submitted.current =
-              email.trim().toLowerCase() +
-              ':' +
-              code;
+              `${email.trim().toLowerCase()}:${code}`;
           }
         }}
-        onChange={() =>
-          setEdited(true)
-        }
+        onChange={hidePreviousFeedback}
       >
 
-        {/* OPTIONAL CUSTOMER DISPLAY NAME */}
+        {/* OPTIONAL CUSTOMER NAME */}
 
         {mode === 'register' && (
           <label className="gr-auth-field">
@@ -394,7 +438,7 @@ export function CustomerAuthForm({
           </label>
         )}
 
-        {/* CUSTOMER EMAIL ADDRESS */}
+        {/* EMAIL ADDRESS */}
 
         {mode !== 'reset-password' && (
           <label className="gr-auth-field">
@@ -413,16 +457,14 @@ export function CustomerAuthForm({
                 value={email}
                 aria-invalid={credentialError}
                 onChange={event =>
-                  updateEmail(
-                    event.target.value,
-                  )
+                  updateEmail(event.target.value)
                 }
               />
             </span>
           </label>
         )}
 
-        {/* SIX-DIGIT OTP VERIFICATION */}
+        {/* RECOVERY CODE */}
 
         {verifying && (
           <RecoveryCodeInput
@@ -431,80 +473,71 @@ export function CustomerAuthForm({
             invalid={codeError}
             onChange={updateCode}
             inputRef={codeInput}
-            autoFocus={
-              Boolean(initialEmail)
-            }
+            autoFocus={Boolean(initialEmail)}
           />
         )}
 
-        {/* PASSWORD FIELD */}
+        {/* PASSWORD */}
 
-        {mode !== 'forgot-password' &&
-          !verifying && (
-            <div className="gr-auth-field">
-              <label htmlFor="customer-password">
-                {mode === 'reset-password'
-                  ? 'New password'
-                  : 'Password'}
-              </label>
+        {mode !== 'forgot-password' && !verifying && (
+          <div className="gr-auth-field">
+            <label htmlFor="customer-password">
+              {mode === 'reset-password'
+                ? 'New password'
+                : 'Password'}
+            </label>
 
-              <div className="gr-auth-input-wrap">
-                <input
-                  id="customer-password"
-                  name="password"
-                  type={show ? 'text' : 'password'}
-                  required
-                  minLength={
-                    newPassword
-                      ? MIN_NEW_PASSWORD_LENGTH
-                      : undefined
-                  }
-                  maxLength={
-                    newPassword
-                      ? undefined
-                      : 256
-                  }
-                  autoComplete={
-                    newPassword
-                      ? 'new-password'
-                      : 'current-password'
-                  }
-                  placeholder={
-                    newPassword
-                      ? 'Create a secure password'
-                      : 'Enter your password'
-                  }
-                  aria-invalid={credentialError}
-                />
+            <div className="gr-auth-input-wrap">
+              <input
+                id="customer-password"
+                name="password"
+                type={show ? 'text' : 'password'}
+                required
+                minLength={
+                  newPassword
+                    ? MIN_NEW_PASSWORD_LENGTH
+                    : undefined
+                }
+                maxLength={
+                  newPassword ? undefined : 256
+                }
+                autoComplete={
+                  newPassword
+                    ? 'new-password'
+                    : 'current-password'
+                }
+                placeholder={
+                  newPassword
+                    ? 'Create a secure password'
+                    : 'Enter your password'
+                }
+                aria-invalid={credentialError}
+              />
 
-                <ActionButton
-                  type="button"
-                  className="gr-auth-reveal"
-                  onClick={() =>
-                    setShow(value => !value)
-                  }
-                  aria-pressed={show}
-                  aria-label={
-                    show
-                      ? 'Hide password'
-                      : 'Show password'
-                  }
-                >
-                  {show
-                    ? <EyeOff size={19} />
-                    : <Eye size={19} />}
-                </ActionButton>
-              </div>
-
-              {newPassword && (
-                <small>
-                  {NEW_PASSWORD_HINT}
-                </small>
-              )}
+              <ActionButton
+                type="button"
+                className="gr-auth-reveal"
+                onClick={() => setShow(value => !value)}
+                aria-pressed={show}
+                aria-label={
+                  show
+                    ? 'Hide password'
+                    : 'Show password'
+                }
+              >
+                {show
+                  ? <EyeOff size={19} />
+                  : <Eye size={19} />}
+              </ActionButton>
             </div>
-          )}
 
-        {/* CONFIRM NEW PASSWORD */}
+            {newPassword && (
+              <small>{NEW_PASSWORD_HINT}</small>
+            )}
+          </div>
+        )}
+
+        {/* PASSWORD CONFIRMATION */}
 
         {newPassword && (
           <label className="gr-auth-field">
@@ -515,9 +548,7 @@ export function CustomerAuthForm({
                 name="confirmPassword"
                 type={show ? 'text' : 'password'}
                 required
-                minLength={
-                  MIN_NEW_PASSWORD_LENGTH
-                }
+                minLength={MIN_NEW_PASSWORD_LENGTH}
                 autoComplete="new-password"
                 placeholder="Repeat your password"
               />
@@ -525,26 +556,11 @@ export function CustomerAuthForm({
           </label>
         )}
 
-        {/* INLINE SERVER FEEDBACK */}
-
-        {result.message && !edited && (
-          <p
-            role={
-              result.error
-                ? 'alert'
-                : 'status'
-            }
-            className={
-              result.error
-                ? 'gr-auth-error'
-                : 'gr-auth-status'
-            }
-          >
-            {result.message}
-          </p>
+        {feedback && (
+          <InlineFeedback result={feedback} />
         )}
 
-        {/* SUBMIT / MANUAL VERIFICATION FALLBACK */}
+        {/* AUTHENTICATION SUBMISSION */}
 
         <ActionButton
           type="submit"
@@ -556,9 +572,7 @@ export function CustomerAuthForm({
               !RECOVERY_CODE_PATTERN.test(code)
             )
           }
-          pendingLabel={
-            pendingLabels[mode]
-          }
+          pendingLabel={pendingLabels[mode]}
         >
           {labels[mode]}
 
@@ -593,16 +607,26 @@ export function CustomerAuthForm({
 ===================================================== */
 
 export function CustomerSignOut() {
-  const [result, action, pending] =
-    useActionState(
-      signOutCustomer,
-      INITIAL_AUTH_RESULT,
-    );
+  const [result, action, pending] = useActionState(
+    signOutCustomer,
+    INITIAL_AUTH_RESULT,
+  );
+
+  const [suppressedResult, setSuppressedResult] =
+    useState<AuthResult | null>(null);
+
+  const feedback =
+    !pending &&
+    result !== suppressedResult &&
+    result.message
+      ? result
+      : null;
 
   return (
     <ActionStateForm
       pending={pending}
       action={action}
+      onSubmit={() => setSuppressedResult(result)}
     >
       <ActionButton
         type="submit"
@@ -613,10 +637,13 @@ export function CustomerSignOut() {
         Sign out
       </ActionButton>
 
-      {result.message && (
-        <p role="alert">
-          {result.message}
-        </p>
+      {feedback && (
+        <InlineFeedback
+          result={{
+            ...feedback,
+            status: feedback.error ? 'error' : 'success',
+          }}
+        />
       )}
     </ActionStateForm>
   );
@@ -625,34 +652,38 @@ export function CustomerSignOut() {
 /* =====================================================
    CUSTOMER ACCOUNT DELETION
 
-   Preserve existing confirmation and local bag
-   cleanup following successful backend deletion.
+   Preserve the password confirmation, exact deletion
+   phrase and account-specific shopping bag cleanup.
 ===================================================== */
 
 export function CustomerAccountDeletion() {
-  const [result, action, pending] =
-    useActionState<
-      AuthResult & {
-        deletedId?: string;
-      },
-      FormData
-    >(
-      deleteCustomerAccount,
-      INITIAL_AUTH_RESULT,
-    );
+  const [result, action, pending] = useActionState<
+    AuthResult & { deletedId?: string },
+    FormData
+  >(
+    deleteCustomerAccount,
+    INITIAL_AUTH_RESULT,
+  );
+
+  const [suppressedResult, setSuppressedResult] =
+    useState<AuthResult | null>(null);
 
   useEffect(() => {
     if (!result.deletedId) return;
 
-    clearDeletedAccountBag(
-      result.deletedId,
-    );
+    clearDeletedAccountBag(result.deletedId);
 
     window.location.replace(
       '/account/login?notice=deleted',
     );
-
   }, [result.deletedId]);
+
+  const feedback =
+    !pending &&
+    result !== suppressedResult &&
+    result.message
+      ? result
+      : null;
 
   return (
     <details className="mt-5">
@@ -661,9 +692,9 @@ export function CustomerAccountDeletion() {
       </summary>
 
       <p className="my-3">
-        This permanently removes your login
-        and personal preferences. Required
-        business records may be retained.
+        This permanently removes your login and
+        personal preferences. Required business
+        records may be retained.
       </p>
 
       <ActionStateForm
@@ -671,6 +702,8 @@ export function CustomerAccountDeletion() {
         action={action}
         className="grid gap-3"
         aria-busy={pending}
+        onSubmit={() => setSuppressedResult(result)}
+        onChange={() => setSuppressedResult(result)}
       >
         <label className="grid gap-2">
           Current password
@@ -701,24 +734,21 @@ export function CustomerAccountDeletion() {
           type="submit"
           className="button button--outline"
           disabled={
-            pending ||
-            Boolean(result.deletedId)
+            pending || Boolean(result.deletedId)
           }
           pendingLabel="Deleting account…"
         >
           Permanently delete account
         </ActionButton>
 
-        {result.message && (
-          <p
-            role={
-              result.error
-                ? 'alert'
-                : 'status'
-            }
-          >
-            {result.message}
-          </p>
+        {feedback && (
+          <InlineFeedback
+            result={{
+              ...feedback,
+              status:
+                feedback.error ? 'error' : 'success',
+            }}
+          />
         )}
       </ActionStateForm>
     </details>

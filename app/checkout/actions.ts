@@ -2,26 +2,28 @@
 'use server';
 
 import { findCatalogProducts } from '@/src/lib/golden-rose/edge';
+import { UUID } from '@/src/lib/golden-rose/contracts';
 import { createClient } from '@/src/lib/supabase/server';
 
 import {
   normalizeWhatsAppNumber,
   MAX_BAG_LINES,
+  MAX_QUANTITY,
   parseBag,
   resolveBag,
   type BagItem,
 } from '@/src/lib/customer/bag';
 
-import { buildOrderRequestMessage, resolveOrderSiteOrigin } from '@/src/lib/customer/order-link';
+import {
+  buildOrderRequestMessage,
+  resolveOrderSiteOrigin,
+} from '@/src/lib/customer/order-link';
 
 import { validEmail } from '@/src/lib/customer/auth-policy';
 
 import {
   getCheckoutWhatsAppContact,
 } from '@/src/lib/customer/whatsapp-contacts';
-
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const REFERENCE = /^GR-WA-[0-9]{7,18}$/;
 
@@ -41,12 +43,16 @@ type CheckoutResult =
 
 function text(form: FormData, key: string): string {
   const value = form.get(key);
-
-  return typeof value === 'string'
-    ? value.trim()
-    : '';
+  return typeof value === 'string' ? value.trim() : '';
 }
 
+/*
+ * Validate the actual database response using the
+ * shared UUID contract.
+ *
+ * The previous locally defined UUID expression
+ * incorrectly required an additional four-digit group.
+ */
 function savedBagItem(value: unknown): value is BagItem {
   if (!value || typeof value !== 'object') {
     return false;
@@ -62,7 +68,7 @@ function savedBagItem(value: unknown): value is BagItem {
     typeof item.slug === 'string' &&
     Number.isSafeInteger(item.quantity) &&
     (item.quantity ?? 0) >= 1 &&
-    (item.quantity ?? 0) <= 20 &&
+    (item.quantity ?? 0) <= MAX_QUANTITY &&
     Number.isSafeInteger(item.priceMinor) &&
     (item.priceMinor ?? -1) >= 0 &&
     (
@@ -79,20 +85,35 @@ function savedBagItem(value: unknown): value is BagItem {
   );
 }
 
-function orderHref(number: string, reference: string, origin: string) {
+function orderHref(
+  number: string,
+  reference: string,
+  origin: string,
+) {
   const phone = normalizeWhatsAppNumber(number);
-  if (!phone || !REFERENCE.test(reference)) return null;
-  return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(buildOrderRequestMessage(reference, origin));
+
+  if (!phone || !REFERENCE.test(reference)) {
+    return null;
+  }
+
+  return (
+    'https://wa.me/' +
+    phone +
+    '?text=' +
+    encodeURIComponent(
+      buildOrderRequestMessage(reference, origin),
+    )
+  );
 }
 
-/**
- * Preparing checkout saves an ENQUIRY.
+/*
+ * Preparing checkout saves an order enquiry.
  *
- * It does not create a paid sale, verify payment,
- * reserve stock, or confirm that WhatsApp was sent.
+ * It does not charge the customer, confirm payment,
+ * reserve inventory or mark WhatsApp as sent.
  *
- * Product visibility, quantities and prices are
- * revalidated inside the database RPC.
+ * The owner reviews the enquiry and confirms the
+ * final invoice using the existing order workflow.
  */
 export async function prepareCheckout(
   form: FormData,
@@ -115,12 +136,16 @@ export async function prepareCheckout(
     };
   }
 
+  /*
+   * Preserve idempotency. The client retains this
+   * identifier when retrying the same order request.
+   */
   const requestKey = text(form, 'requestKey');
 
   if (!UUID.test(requestKey)) {
     return {
       error:
-        'Your checkout session is outdated. Refresh and prepare your enquiry again.',
+        'The order request could not be initialized. Please open checkout again.',
     };
   }
 
@@ -131,12 +156,14 @@ export async function prepareCheckout(
     delivery: text(form, 'delivery'),
   };
 
+  const phoneDigits = contact.phone.replace(/\D/g, '');
+
   if (
     !contact.name ||
     contact.name.length > 120 ||
     !/^\+?[\d ()-]{7,30}$/.test(contact.phone) ||
-    contact.phone.replace(/\D/g, '').length < 7 ||
-    contact.phone.replace(/\D/g, '').length > 15 ||
+    phoneDigits.length < 7 ||
+    phoneDigits.length > 15 ||
     (contact.email && !validEmail(contact.email)) ||
     contact.delivery.length > 240
   ) {
@@ -146,6 +173,10 @@ export async function prepareCheckout(
     };
   }
 
+  /*
+   * Obtain the owner's configured WhatsApp contact.
+   * Never substitute the customer's phone number.
+   */
   let destination;
 
   try {
@@ -157,33 +188,84 @@ export async function prepareCheckout(
     };
   }
 
-  if (!destination || !normalizeWhatsAppNumber(destination.number)) {
+  if (
+    !destination ||
+    !normalizeWhatsAppNumber(destination.number)
+  ) {
     return {
       error:
         'The store has not configured an active WhatsApp checkout contact.',
     };
   }
 
+  /*
+   * Fetch current prices and inventory from the
+   * server-side catalogue, never from submitted prices.
+   */
   let resolved: ReturnType<typeof resolveBag>;
 
   try {
     const products = await findCatalogProducts(
-      lines.map((line) => line.variantId),
+      lines.map(line => line.variantId),
       true,
     );
 
     resolved = resolveBag(lines, products);
+
+    const variants = new Map(
+      products.flatMap(product =>
+        product.variants.map(
+          variant => [variant.id, variant] as const,
+        ),
+      ),
+    );
+
+    if (resolved.unavailable.length) {
+      return {
+        error:
+          'An item is no longer available. Review your shopping bag before continuing.',
+      };
+    }
+
+    for (const line of lines) {
+      const variant = variants.get(line.variantId);
+
+      const available = (
+        variant as (
+          typeof variant & {
+            availableQuantity?: unknown;
+          }
+        )
+      )?.availableQuantity;
+
+      if (
+        typeof available !== 'number' ||
+        !Number.isSafeInteger(available) ||
+        available < 0
+      ) {
+        return {
+          error:
+            'Current inventory could not be confirmed. Your shopping bag is saved.',
+        };
+      }
+
+      if (line.quantity > available) {
+        const product = resolved.items.find(
+          item => item.variantId === line.variantId,
+        );
+
+        return {
+          error:
+            `${product?.name ?? 'A selected fragrance'}: ` +
+            `only ${available} currently available. ` +
+            'Reduce the requested quantity before continuing.',
+        };
+      }
+    }
   } catch {
     return {
       error:
-        'Current prices could not be checked. Please retry.',
-    };
-  }
-
-  if (resolved.unavailable.length) {
-    return {
-      error:
-        'An item is no longer available. Review your bag before continuing.',
+        'Current prices and availability could not be checked. Please retry.',
     };
   }
 
@@ -195,12 +277,25 @@ export async function prepareCheckout(
   }
 
   let origin: string;
+
   try {
-    origin = resolveOrderSiteOrigin(process.env.NEXT_PUBLIC_SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL);
+    origin = resolveOrderSiteOrigin(
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      'https://goldenroseperfume.com.ng',
+    );
   } catch {
-    return { error: 'The order-link address is not configured correctly.' };
+    return {
+      error:
+        'The Golden Rose order-link address is not configured correctly.',
+    };
   }
 
+  /*
+   * Save the order using the existing database RPC.
+   *
+   * Database inventory validation remains necessary
+   * because stock can change after the catalogue read.
+   */
   try {
     const client = await createClient();
 
@@ -216,40 +311,55 @@ export async function prepareCheckout(
     );
 
     if (error) {
-      if (
-        ['PGRST202', '42883'].includes(error.code ?? '')
-      ) {
-        return {
-          error:
-            'Enquiry tracking is not installed yet. Ask the administrator to apply the WhatsApp enquiries migration.',
-        };
-      }
+      switch (error.code) {
+        case 'PGRST202':
+        case '42883':
+          return {
+            error:
+              'Order services are temporarily unavailable. Please contact Golden Rose.',
+          };
 
-      if (error.code === 'P0001') {
-        return {
-          error:
-            'This contact has reached the enquiry limit. Please contact the store directly.',
-        };
-      }
+        case '23514':
+          return {
+            error:
+              'Available stock has changed. Review the quantities in your bag before continuing.',
+          };
 
-      if (error.code === '23505') {
-        return {
-          error:
-            'The enquiry reference was reused. Refresh checkout and try again.',
-        };
-      }
+        case '28000':
+          return {
+            error:
+              'Your account session has expired. Sign in again before preparing your order.',
+          };
 
-      if (error.code === '22023') {
-        return {
-          error:
-            'Your selection or contact details changed. Review the bag and retry.',
-        };
-      }
+        case 'P0001':
+          return {
+            error:
+              'This contact has reached the enquiry limit. Please contact the store directly.',
+          };
 
-      return {
-        error:
-          'Your enquiry could not be recorded. Nothing has been charged. Please retry.',
-      };
+        case '23505':
+          return {
+            error:
+              'This order reference has already been used. Check your existing orders before trying again.',
+          };
+
+        case '22023':
+          return {
+            error:
+              'Your selection or contact details changed. Review the bag and retry.',
+          };
+
+        default:
+          console.error(
+            '[Golden Rose checkout] enquiry rejected',
+            { code: error.code ?? 'unknown' },
+          );
+
+          return {
+            error:
+              'Your enquiry could not be recorded. Nothing has been charged. Please retry.',
+          };
+      }
     }
 
     const saved = data as {
@@ -259,13 +369,17 @@ export async function prepareCheckout(
       items?: unknown;
     } | null;
 
+    /*
+     * Do not open WhatsApp unless the database
+     * confirms a valid saved order.
+     */
     if (
       !saved ||
       typeof saved.reference !== 'string' ||
       !REFERENCE.test(saved.reference) ||
       saved.status !== 'prepared' ||
-      !Number.isSafeInteger(saved.totalMinor) ||
       typeof saved.totalMinor !== 'number' ||
+      !Number.isSafeInteger(saved.totalMinor) ||
       saved.totalMinor < 0 ||
       !Array.isArray(saved.items) ||
       saved.items.length !== lines.length ||
@@ -277,18 +391,46 @@ export async function prepareCheckout(
       };
     }
 
-    const requested = new Map(lines.map(line => [line.variantId, line.quantity]));
+    const requested = new Map(
+      lines.map(line => [
+        line.variantId,
+        line.quantity,
+      ]),
+    );
+
     const seen = new Set<string>();
     let total = 0;
+
     for (const item of saved.items) {
-      if (seen.has(item.variantId) || requested.get(item.variantId) !== item.quantity)
-        return { error: 'The saved order differs from your bag. Check My Orders before retrying.' };
+      if (
+        seen.has(item.variantId) ||
+        requested.get(item.variantId) !== item.quantity
+      ) {
+        return {
+          error:
+            'The saved order differs from your bag. Check My Orders before retrying.',
+        };
+      }
+
       seen.add(item.variantId);
       total += item.priceMinor * item.quantity;
     }
-    if (!Number.isSafeInteger(total) || total !== saved.totalMinor)
-      return { error: 'The saved total could not be verified.' };
-    const href = orderHref(destination.number, saved.reference, origin);
+
+    if (
+      !Number.isSafeInteger(total) ||
+      total !== saved.totalMinor
+    ) {
+      return {
+        error:
+          'The saved order total could not be verified.',
+      };
+    }
+
+    const href = orderHref(
+      destination.number,
+      saved.reference,
+      origin,
+    );
 
     if (!href) {
       return {
@@ -302,10 +444,21 @@ export async function prepareCheckout(
       reference: saved.reference,
       totalMinor: saved.totalMinor,
     };
-  } catch {
+
+  } catch (error) {
+    console.error(
+      '[Golden Rose checkout] service failure',
+      {
+        type:
+          error instanceof Error
+            ? error.name
+            : 'unknown',
+      },
+    );
+
     return {
       error:
-        'Could not reach order enquiries. No payment was made. Check your connection and retry.',
+        'Could not reach order enquiries. No payment was made. Your shopping bag is saved.',
     };
   }
 }
