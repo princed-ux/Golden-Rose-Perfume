@@ -1,7 +1,5 @@
 
-import {
-  SHOP_PATH,
-} from '../lib/shopping-routes';
+import { SHOP_PATH } from '../lib/shopping-routes';
 
 import {
   QueryClient,
@@ -15,12 +13,9 @@ import {
   useSegments,
 } from 'expo-router';
 
-import * as SplashScreen from
-  'expo-splash-screen';
+import * as SplashScreen from 'expo-splash-screen';
 
-import {
-  StatusBar,
-} from 'expo-status-bar';
+import { StatusBar } from 'expo-status-bar';
 
 import {
   useEffect,
@@ -47,7 +42,10 @@ import {
   ArrowRight,
 } from 'lucide-react-native';
 
+import { MobileToastHost } from '../components/mobile-toast';
+
 import { useCustomerPush } from '../lib/customer-push';
+
 import {
   useCustomerSession,
 } from '../lib/customer-auth';
@@ -91,9 +89,6 @@ void SplashScreen
 
 /* =====================================================
    OWNER APPEARANCE CONTROLLER
-
-   Wait until the persisted appearance is restored,
-   then start polling and Realtime synchronization.
 ===================================================== */
 
 function AppearanceController() {
@@ -105,12 +100,13 @@ function AppearanceController() {
 
 /* =====================================================
    SHOPPING INITIALIZATION AND GUEST TRANSFER
+
+   Preserve existing account-isolated shopping data,
+   saved selections, retry behavior and guest merging.
 ===================================================== */
 
 type ShoppingGateProps = {
-  shopping: ReturnType<
-    typeof useScopedShopping
-  >;
+  shopping: ReturnType<typeof useScopedShopping>;
 };
 
 function ShoppingGate({
@@ -122,8 +118,7 @@ function ShoppingGate({
 
   const totalQuantity =
     offer?.bag.reduce(
-      (sum, item) =>
-        sum + item.quantity,
+      (sum, item) => sum + item.quantity,
       0,
     ) ?? 0;
 
@@ -134,33 +129,22 @@ function ShoppingGate({
     <SafeAreaView
       style={[
         styles.loading,
-
         {
-          backgroundColor:
-            palette.background,
+          backgroundColor: palette.background,
         },
       ]}
 
       accessibilityViewIsModal
     >
       <ScrollView
-        contentContainerStyle={
-          styles.gateScroll
-        }
-
-        showsVerticalScrollIndicator={
-          false
-        }
+        contentContainerStyle={styles.gateScroll}
+        showsVerticalScrollIndicator={false}
       >
         <View style={styles.gateContent}>
           <Text
             style={[
               styles.brand,
-
-              {
-                color:
-                  palette.goldDark,
-              },
+              { color: palette.goldDark },
             ]}
           >
             Golden Rose
@@ -169,11 +153,7 @@ function ShoppingGate({
           <Text
             style={[
               styles.brandCaption,
-
-              {
-                color:
-                  palette.secondary,
-              },
+              { color: palette.secondary },
             ]}
           >
             PERFUME
@@ -186,11 +166,7 @@ function ShoppingGate({
 
                 style={[
                   styles.gateTitle,
-
-                  {
-                    color:
-                      palette.text,
-                  },
+                  { color: palette.text },
                 ]}
               >
                 Unable to restore shopping
@@ -199,11 +175,7 @@ function ShoppingGate({
               <Text
                 style={[
                   styles.gateDescription,
-
-                  {
-                    color:
-                      palette.secondary,
-                  },
+                  { color: palette.secondary },
                 ]}
               >
                 Your saved selections could not
@@ -212,33 +184,38 @@ function ShoppingGate({
 
               <Pressable
                 accessibilityRole="button"
-
-                onPress={
-                  shopping.retry
-                }
+                onPress={shopping.retry}
 
                 style={[
                   styles.primaryButton,
-
                   {
-                    backgroundColor:
-                      palette.espresso,
+                    backgroundColor: palette.espresso,
                   },
                 ]}
               >
-                <Text
-                  style={styles.primaryText}
-                >
+                <Text style={styles.primaryText}>
                   Try again
                 </Text>
               </Pressable>
 
               <Pressable
                 accessibilityRole="button"
-                onPress={shopping.browseWithoutSavedSelections}
-                style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}
+
+                onPress={
+                  shopping.browseWithoutSavedSelections
+                }
+
+                style={styles.browseButton}
               >
-                <Text style={{ color: palette.goldDark, fontWeight: '600' }}>Browse without saved selections</Text>
+                <Text
+                  style={{
+                    color: palette.goldDark,
+                    fontWeight: '600',
+                    textAlign: 'center',
+                  }}
+                >
+                  Browse without saved selections
+                </Text>
               </Pressable>
             </>
           ) : offer ? (
@@ -246,23 +223,16 @@ function ShoppingGate({
               <View
                 style={[
                   styles.gateIcon,
-
                   {
-                    backgroundColor:
-                      palette.cream,
-
-                    borderColor:
-                      palette.border,
+                    backgroundColor: palette.cream,
+                    borderColor: palette.border,
                   },
                 ]}
               >
                 <ShoppingBag
                   size={32}
                   strokeWidth={1.5}
-
-                  color={
-                    palette.goldDark
-                  }
+                  color={palette.goldDark}
                 />
               </View>
 
@@ -271,11 +241,7 @@ function ShoppingGate({
 
                 style={[
                   styles.gateTitle,
-
-                  {
-                    color:
-                      palette.text,
-                  },
+                  { color: palette.text },
                 ]}
               >
                 Keep your selections?
@@ -284,11 +250,7 @@ function ShoppingGate({
               <Text
                 style={[
                   styles.gateDescription,
-
-                  {
-                    color:
-                      palette.secondary,
-                  },
+                  { color: palette.secondary },
                 ]}
               >
                 You selected some fragrances
@@ -300,33 +262,22 @@ function ShoppingGate({
               <View
                 style={[
                   styles.summary,
-
                   {
-                    backgroundColor:
-                      palette.surface,
-
-                    borderColor:
-                      palette.border,
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
                   },
                 ]}
               >
                 <View style={styles.summaryRow}>
                   <ShoppingBag
                     size={22}
-
-                    color={
-                      palette.goldDark
-                    }
+                    color={palette.goldDark}
                   />
 
                   <Text
                     style={[
                       styles.summaryLabel,
-
-                      {
-                        color:
-                          palette.text,
-                      },
+                      { color: palette.text },
                     ]}
                   >
                     Shopping bag
@@ -335,11 +286,7 @@ function ShoppingGate({
                   <Text
                     style={[
                       styles.summaryCount,
-
-                      {
-                        color:
-                          palette.goldDark,
-                      },
+                      { color: palette.goldDark },
                     ]}
                   >
                     {totalQuantity}
@@ -349,20 +296,13 @@ function ShoppingGate({
                 <View style={styles.summaryRow}>
                   <Heart
                     size={22}
-
-                    color={
-                      palette.goldDark
-                    }
+                    color={palette.goldDark}
                   />
 
                   <Text
                     style={[
                       styles.summaryLabel,
-
-                      {
-                        color:
-                          palette.text,
-                      },
+                      { color: palette.text },
                     ]}
                   >
                     Saved fragrances
@@ -371,11 +311,7 @@ function ShoppingGate({
                   <Text
                     style={[
                       styles.summaryCount,
-
-                      {
-                        color:
-                          palette.goldDark,
-                      },
+                      { color: palette.goldDark },
                     ]}
                   >
                     {wishlistCount}
@@ -389,11 +325,7 @@ function ShoppingGate({
 
                   style={[
                     styles.gateDescription,
-
-                    {
-                      color:
-                        palette.danger,
-                    },
+                    { color: palette.danger },
                   ]}
                 >
                   {shopping.choiceError}
@@ -404,30 +336,22 @@ function ShoppingGate({
                 accessibilityRole="button"
 
                 accessibilityState={{
-                  disabled:
-                    shopping.choosing,
+                  disabled: shopping.choosing,
                 }}
 
-                disabled={
-                  shopping.choosing
-                }
+                disabled={shopping.choosing}
 
                 onPress={() =>
-                  shopping
-                    .chooseGuestTransfer(true)
+                  shopping.chooseGuestTransfer(true)
                 }
 
                 style={[
                   styles.primaryButton,
-
                   {
-                    backgroundColor:
-                      palette.espresso,
+                    backgroundColor: palette.espresso,
 
                     opacity:
-                      shopping.choosing
-                        ? 0.6
-                        : 1,
+                      shopping.choosing ? 0.6 : 1,
                   },
                 ]}
               >
@@ -443,9 +367,7 @@ function ShoppingGate({
                   />
                 )}
 
-                <Text
-                  style={styles.primaryText}
-                >
+                <Text style={styles.primaryText}>
                   {shopping.choosing
                     ? 'Saving selections...'
                     : 'Keep my selections'}
@@ -454,36 +376,24 @@ function ShoppingGate({
 
               <Pressable
                 accessibilityRole="button"
-
-                disabled={
-                  shopping.choosing
-                }
+                disabled={shopping.choosing}
 
                 onPress={() =>
-                  shopping
-                    .chooseGuestTransfer(false)
+                  shopping.chooseGuestTransfer(false)
                 }
 
                 style={[
                   styles.secondaryButton,
-
                   {
-                    borderColor:
-                      palette.border,
-
-                    backgroundColor:
-                      palette.surface,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surface,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.secondaryText,
-
-                    {
-                      color:
-                        palette.goldDark,
-                    },
+                    { color: palette.goldDark },
                   ]}
                 >
                   Use my account selections
@@ -493,11 +403,7 @@ function ShoppingGate({
               <Text
                 style={[
                   styles.smallPrint,
-
-                  {
-                    color:
-                      palette.secondary,
-                  },
+                  { color: palette.secondary },
                 ]}
               >
                 Your existing account items
@@ -507,14 +413,8 @@ function ShoppingGate({
           ) : (
             <ActivityIndicator
               size="small"
-
-              color={
-                palette.goldDark
-              }
-
-              style={
-                styles.loadingIndicator
-              }
+              color={palette.goldDark}
+              style={styles.loadingIndicator}
             />
           )}
         </View>
@@ -537,44 +437,42 @@ function ApplicationStack() {
   } = useCustomerSession();
 
   const router = useRouter();
-
   const segments = useSegments();
 
   const navigationKey =
     useRootNavigationState()?.key;
 
-  const [restored, setRestored] =
-    useState(false);
-
-  const [ready, setReady] =
-    useState(false);
-  useCustomerPush(user?.id ?? null, ready);
+  const [restored, setRestored] = useState(false);
+  const [ready, setReady] = useState(false);
 
   /*
-   * Restore shopping only after the customer
-   * identity is known.
-   *
-   * This replaces the previous global shopping
-   * rehydration, which shared saved items between
-   * all customers using the same device.
+   * Retain existing customer notifications.
    */
-  const shopping =
-    useScopedShopping(
-      restored && sessionReady,
 
-      user?.id ?? null,
-    );
+  useCustomerPush(
+    user?.id ?? null,
+    ready,
+  );
 
-  /* =====================================================
+  /*
+   * Shopping data must be restored only after
+   * the current customer identity is established.
+   */
+
+  const shopping = useScopedShopping(
+    restored && sessionReady,
+    user?.id ?? null,
+  );
+
+  /* ===================================================
      RESTORE APPLICATION SETTINGS
-  ===================================================== */
+  =================================================== */
 
   useEffect(() => {
     let active = true;
 
     void Promise.allSettled([
       useAppearance.persist.rehydrate(),
-
       restoreCustomerIntroduction(),
     ]).then(() => {
       if (active) {
@@ -587,11 +485,9 @@ function ApplicationStack() {
     };
   }, []);
 
-  /* =====================================================
+  /* ===================================================
      INITIAL CUSTOMER ROUTING
-
-     Preserve the existing GitHub routing logic.
-  ===================================================== */
+  =================================================== */
 
   useEffect(() => {
     if (
@@ -609,7 +505,6 @@ function ApplicationStack() {
       !hasSeenCustomerIntroduction()
     ) {
       router.replace('/onboarding');
-
       return;
     }
 
@@ -618,14 +513,12 @@ function ApplicationStack() {
       user
     ) {
       router.replace(SHOP_PATH);
-
       return;
     }
 
-    const frame =
-      requestAnimationFrame(
-        () => setReady(true),
-      );
+    const frame = requestAnimationFrame(
+      () => setReady(true),
+    );
 
     return () => {
       cancelAnimationFrame(frame);
@@ -640,11 +533,10 @@ function ApplicationStack() {
     user,
   ]);
 
-  /*
-   * Display the retry screen if shopping storage
-   * cannot be restored. Do not leave the native
-   * splash screen covering the error indefinitely.
-   */
+  /* ===================================================
+     NATIVE SPLASH SCREEN
+  =================================================== */
+
   useEffect(() => {
     if (
       ready ||
@@ -660,20 +552,18 @@ function ApplicationStack() {
   ]);
 
   const blocked =
-    !ready || (segments[0] === '(shopping)' && !shopping.ready);
-
-  /* =====================================================
-     ROOT APPLICATION RENDER
-  ===================================================== */
+    !ready ||
+    (
+      segments[0] === '(shopping)' &&
+      !shopping.ready
+    );
 
   return (
     <View
       style={[
         styles.root,
-
         {
-          backgroundColor:
-            palette.background,
+          backgroundColor: palette.background,
         },
       ]}
     >
@@ -695,13 +585,9 @@ function ApplicationStack() {
 
           style={[
             styles.warning,
-
             {
-              color:
-                palette.danger,
-
-              backgroundColor:
-                palette.errorBackground,
+              color: palette.danger,
+              backgroundColor: palette.errorBackground,
             },
           ]}
         >
@@ -710,23 +596,15 @@ function ApplicationStack() {
       ) : null}
 
       {/*
-        The root navigator remains mounted.
-
-        This preserves Expo Router's navigation
-        lifecycle and the existing destination
-        when authentication changes.
-      */}
+       * Keep the navigator mounted during shopping
+       * restoration and authentication transitions.
+       */}
 
       <View
         style={styles.root}
+        pointerEvents={blocked ? 'none' : 'auto'}
 
-        pointerEvents={
-          blocked ? 'none' : 'auto'
-        }
-
-        accessibilityElementsHidden={
-          blocked
-        }
+        accessibilityElementsHidden={blocked}
 
         importantForAccessibility={
           blocked
@@ -735,9 +613,7 @@ function ApplicationStack() {
         }
       >
         <FragranceDiscoveryProvider
-          customerId={
-            user?.id ?? null
-          }
+          customerId={user?.id ?? null}
 
           customerReady={
             restored &&
@@ -750,8 +626,7 @@ function ApplicationStack() {
               headerShown: false,
 
               contentStyle: {
-                backgroundColor:
-                  palette.background,
+                backgroundColor: palette.background,
               },
             }}
           />
@@ -759,9 +634,19 @@ function ApplicationStack() {
       </View>
 
       {blocked ? (
-        <ShoppingGate
-          shopping={shopping}
-        />
+        <ShoppingGate shopping={shopping} />
+      ) : null}
+
+      {/*
+       * One global notification host.
+       *
+       * It remains mounted when the user moves
+       * between authentication, home, product,
+       * shopping bag and account screens.
+       */}
+
+      {restored ? (
+        <MobileToastHost />
       ) : null}
     </View>
   );
@@ -779,9 +664,7 @@ export default function RootLayout() {
           queries: {
             staleTime: 30_000,
             gcTime: 300_000,
-
             retry: 1,
-
             refetchOnReconnect: true,
           },
         },
@@ -790,9 +673,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <QueryClientProvider
-        client={queryClient}
-      >
+      <QueryClientProvider client={queryClient}>
         <ApplicationStack />
       </QueryClientProvider>
     </SafeAreaProvider>
@@ -811,7 +692,6 @@ const styles = StyleSheet.create({
 
   loading: {
     ...StyleSheet.absoluteFill,
-
     zIndex: 100,
     elevation: 100,
   },
@@ -819,39 +699,29 @@ const styles = StyleSheet.create({
   gateScroll: {
     flexGrow: 1,
     justifyContent: 'center',
-
     paddingHorizontal: 24,
     paddingVertical: 28,
   },
 
   gateContent: {
     width: '100%',
-
     maxWidth: 450,
-
     alignSelf: 'center',
-
     alignItems: 'center',
-
     gap: 18,
   },
 
   brand: {
-    fontFamily:
-      typography.editorial,
-
+    fontFamily: typography.editorial,
     fontSize: 31,
     fontWeight: '700',
-
     textAlign: 'center',
   },
 
   brandCaption: {
     fontSize: 10,
     letterSpacing: 5,
-
     textAlign: 'center',
-
     marginTop: -12,
     marginBottom: 12,
   },
@@ -863,54 +733,42 @@ const styles = StyleSheet.create({
   gateIcon: {
     width: 72,
     height: 72,
-
     borderRadius: 36,
     borderWidth: 1,
-
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   gateTitle: {
-    fontFamily:
-      typography.editorial,
-
+    fontFamily: typography.editorial,
     fontSize: 27,
     fontWeight: '600',
-
     textAlign: 'center',
   },
 
   gateDescription: {
     fontSize: 14,
-
     lineHeight: 23,
-
     textAlign: 'center',
   },
 
   summary: {
     width: '100%',
-
     borderWidth: 1,
     borderRadius: 17,
-
     padding: 16,
-
     gap: 16,
   },
 
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-
     gap: 12,
   },
 
   summaryLabel: {
     flex: 1,
     minWidth: 0,
-
     fontSize: 14,
   },
 
@@ -924,33 +782,26 @@ const styles = StyleSheet.create({
     minHeight: 55,
 
     flexDirection: 'row',
-
     alignItems: 'center',
     justifyContent: 'center',
 
     gap: 10,
-
     borderRadius: 14,
-
     paddingHorizontal: 16,
     paddingVertical: 13,
   },
 
   primaryText: {
     color: '#FFFFFF',
-
     fontSize: 15,
     fontWeight: '700',
-
     textAlign: 'center',
-
     flexShrink: 1,
   },
 
   secondaryButton: {
     width: '100%',
     minHeight: 50,
-
     borderWidth: 1,
     borderRadius: 14,
 
@@ -964,23 +815,25 @@ const styles = StyleSheet.create({
   secondaryText: {
     fontSize: 14,
     fontWeight: '600',
-
     textAlign: 'center',
+  },
+
+  browseButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
   smallPrint: {
     fontSize: 12,
     lineHeight: 19,
-
     textAlign: 'center',
   },
 
   warning: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-
     fontSize: 12,
-
     textAlign: 'center',
   },
 });

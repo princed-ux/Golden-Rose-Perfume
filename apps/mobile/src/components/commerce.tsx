@@ -1,10 +1,7 @@
 
 import 'react-native-url-polyfill/auto';
 
-import {
-  useState,
-  type ReactNode,
-} from 'react';
+import { useState, type ReactNode } from 'react';
 
 import {
   ActivityIndicator,
@@ -20,10 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 
-import {
-  SafeAreaView,
-} from 'react-native-safe-area-context';
-
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 
 import {
@@ -34,21 +28,20 @@ import {
 
 import { useQueries } from '@tanstack/react-query';
 
-import AsyncStorage from
-  '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { create } from 'zustand';
-
-import {
-  persist,
-  createJSONStorage,
-} from 'zustand/middleware';
+import { persist, createJSONStorage } from 'zustand/middleware';
 
 import {
   loadCatalogue,
   lowestPrice,
   productImageUrl,
+  maximumOrderQuantity,
+  getStockQuantity,
+  MAX_ORDER_QUANTITY,
   type Product,
+  type ProductVariant,
 } from '../lib/catalogue';
 
 import {
@@ -59,15 +52,14 @@ import {
   useThemedStyles,
 } from '../theme/brand';
 
-import {
-  SeasonalBackground,
-} from './seasonal-background';
+import { SeasonalBackground } from './seasonal-background';
+import { showMobileToast } from './mobile-toast';
 
 /* =====================================================
-   PERSISTENT SHOPPING STATE
+   GOLDEN ROSE — PERSISTENT SHOPPING STATE
 ===================================================== */
 
-export const MAX_QUANTITY = 20;
+export const MAX_QUANTITY = MAX_ORDER_QUANTITY;
 export const MAX_BAG_LINES = 50;
 
 const UUID =
@@ -98,14 +90,17 @@ type ShopState = {
   setQuantity: (
     variantId: string,
     quantity: number,
-  ) => void;
+    variant?: ProductVariant,
+  ) => boolean;
 
   removeFromBag: (variantId: string) => void;
 };
 
-function validSaved(
-  value: unknown,
-): value is SavedProduct {
+/* =====================================================
+   PERSISTED DATA VALIDATION
+===================================================== */
+
+function validSaved(value: unknown): value is SavedProduct {
   if (!value || typeof value !== 'object') {
     return false;
   }
@@ -121,10 +116,10 @@ function validSaved(
   );
 }
 
-function validLine(
-  value: unknown,
-): value is BagLine {
-  if (!validSaved(value)) return false;
+function validLine(value: unknown): value is BagLine {
+  if (!validSaved(value)) {
+    return false;
+  }
 
   const item = value as Partial<BagLine>;
 
@@ -138,14 +133,26 @@ function validLine(
   );
 }
 
+/* =====================================================
+   SHARED SHOPPING STORE
+
+   Inventory is never persisted as a permanent fact.
+
+   Existing saved quantities are retained when
+   restoring an account, but every increase must
+   provide valid catalogue stock information.
+===================================================== */
+
 export const useShop = create<ShopState>()(
   persist(
     (set, get) => ({
       wishlist: [],
       bag: [],
 
+      /* WISHLIST */
+
       toggleWishlist: product => {
-        const item = {
+        const item: SavedProduct = {
           productId: product.id,
           name: product.name,
         };
@@ -154,22 +161,18 @@ export const useShop = create<ShopState>()(
 
         set(state => ({
           wishlist: state.wishlist.some(
-            entry =>
-              entry.productId === product.id,
+            entry => entry.productId === product.id,
           )
             ? state.wishlist.filter(
-                entry =>
-                  entry.productId !== product.id,
+                entry => entry.productId !== product.id,
               )
             : [...state.wishlist, item].slice(-100),
         }));
       },
 
-      addToBag: (
-        product,
-        variantId,
-        quantity = 1,
-      ) => {
+      /* ADD PRODUCT WITH INVENTORY ENFORCEMENT */
+
+      addToBag: (product, variantId, quantity = 1) => {
         const variant = product.variants.find(
           item => item.id === variantId,
         );
@@ -179,14 +182,21 @@ export const useShop = create<ShopState>()(
           !UUID.test(variantId) ||
           !variant ||
           variant.currency !== 'NGN' ||
-          !Number.isSafeInteger(
-            variant.priceMinor,
-          ) ||
+          !Number.isSafeInteger(variant.priceMinor) ||
           variant.priceMinor < 0 ||
-          !Number.isInteger(quantity) ||
+          !Number.isSafeInteger(quantity) ||
           quantity < 1 ||
           quantity > MAX_QUANTITY
         ) {
+          return false;
+        }
+
+        const maximum = maximumOrderQuantity(
+          variant,
+          MAX_QUANTITY,
+        );
+
+        if (maximum < 1 || quantity > maximum) {
           return false;
         }
 
@@ -197,10 +207,12 @@ export const useShop = create<ShopState>()(
         );
 
         if (existing) {
+          const nextQuantity = existing.quantity + quantity;
+
           if (
             existing.productId !== product.id ||
-            existing.quantity + quantity >
-              MAX_QUANTITY
+            !Number.isSafeInteger(nextQuantity) ||
+            nextQuantity > maximum
           ) {
             return false;
           }
@@ -208,12 +220,7 @@ export const useShop = create<ShopState>()(
           set({
             bag: bag.map(item =>
               item.variantId === variantId
-                ? {
-                    ...item,
-
-                    quantity:
-                      item.quantity + quantity,
-                  }
+                ? { ...item, quantity: nextQuantity }
                 : item,
             ),
           });
@@ -239,30 +246,77 @@ export const useShop = create<ShopState>()(
         return true;
       },
 
-      setQuantity: (variantId, quantity) => {
-        if (!Number.isInteger(quantity)) return;
+      /* UPDATE QUANTITY
 
-        set(state => ({
-          bag:
-            quantity <= 0
-              ? state.bag.filter(
-                  item =>
-                    item.variantId !== variantId,
-                )
-              : state.bag.map(item =>
-                  item.variantId === variantId
-                    ? {
-                        ...item,
+         Decreasing or removing a selection remains
+         possible even if the product is unavailable.
 
-                        quantity: Math.min(
-                          quantity,
-                          MAX_QUANTITY,
-                        ),
-                      }
-                    : item,
-                ),
-        }));
+         Increasing requires a matching product
+         variant with valid current stock.
+      */
+
+      setQuantity: (variantId, quantity, variant) => {
+        if (
+          !UUID.test(variantId) ||
+          !Number.isSafeInteger(quantity) ||
+          quantity < 0 ||
+          quantity > MAX_QUANTITY
+        ) {
+          return false;
+        }
+
+        const bag = get().bag;
+
+        const existing = bag.find(
+          item => item.variantId === variantId,
+        );
+
+        if (!existing) {
+          return false;
+        }
+
+        if (quantity === existing.quantity) {
+          return true;
+        }
+
+        if (quantity === 0) {
+          set({
+            bag: bag.filter(
+              item => item.variantId !== variantId,
+            ),
+          });
+
+          return true;
+        }
+
+        if (quantity > existing.quantity) {
+          if (
+            !variant ||
+            variant.id !== variantId ||
+            variant.currency !== 'NGN' ||
+            !Number.isSafeInteger(variant.priceMinor) ||
+            variant.priceMinor < 0 ||
+            quantity > maximumOrderQuantity(
+              variant,
+              MAX_QUANTITY,
+            )
+          ) {
+            return false;
+          }
+        }
+
+        set({
+          bag: bag.map(item =>
+            item.variantId === variantId
+              ? { ...item, quantity }
+              : item,
+          ),
+        });
+
+        return true;
       },
+
+      /* REMOVE PRODUCT */
 
       removeFromBag: variantId => {
         set(state => ({
@@ -273,12 +327,12 @@ export const useShop = create<ShopState>()(
       },
     }),
 
+    /* PRESERVE ACCOUNT-SCOPED PERSISTENCE */
+
     {
       name: 'golden-rose-customer-shop-v1',
 
-      storage: createJSONStorage(
-        () => AsyncStorage,
-      ),
+      storage: createJSONStorage(() => AsyncStorage),
 
       skipHydration: true,
 
@@ -289,14 +343,11 @@ export const useShop = create<ShopState>()(
 
       merge: (persisted, current) => {
         const saved =
-          persisted &&
-          typeof persisted === 'object'
+          persisted && typeof persisted === 'object'
             ? (persisted as Partial<ShopState>)
             : {};
 
-        const wishlist = Array.isArray(
-          saved.wishlist,
-        )
+        const wishlist = Array.isArray(saved.wishlist)
           ? saved.wishlist.filter(validSaved)
           : [];
 
@@ -342,9 +393,7 @@ export async function findPublicProduct(
 
   while (true) {
     if (signal?.aborted) {
-      throw new Error(
-        'Product request cancelled.',
-      );
+      throw new Error('Product request cancelled.');
     }
 
     const page = await loadCatalogue({
@@ -359,7 +408,10 @@ export async function findPublicProduct(
 
     if (product) return product;
 
-    if (page.nextOffset === undefined || page.nextOffset <= offset) {
+    if (
+      page.nextOffset === undefined ||
+      page.nextOffset <= offset
+    ) {
       return null;
     }
 
@@ -367,9 +419,7 @@ export async function findPublicProduct(
   }
 }
 
-export function useSavedProducts(
-  references: SavedProduct[],
-) {
+export function useSavedProducts(references: SavedProduct[]) {
   const unique = Array.from(
     new Map(
       references.map(item => [
@@ -387,11 +437,7 @@ export function useSavedProducts(
         item.name,
       ],
 
-      queryFn: ({
-        signal,
-      }: {
-        signal: AbortSignal;
-      }) =>
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
         findPublicProduct(item, signal),
 
       staleTime: 30_000,
@@ -407,17 +453,11 @@ export function useSavedProducts(
       ]),
     ),
 
-    loading: queries.some(
-      query => query.isPending,
-    ),
+    loading: queries.some(query => query.isPending),
 
-    refreshing: queries.some(
-      query => query.isRefetching,
-    ),
+    refreshing: queries.some(query => query.isRefetching),
 
-    error: queries.some(
-      query => query.isError,
-    ),
+    error: queries.some(query => query.isError),
 
     refresh: () =>
       Promise.all(
@@ -427,22 +467,17 @@ export function useSavedProducts(
 }
 
 /* =====================================================
-   WHATSAPP ORDERING
+   OWNER-CONFIGURED WHATSAPP CONTACT
 ===================================================== */
 
 export async function getOrderingNumber(
   signal?: AbortSignal,
 ): Promise<string> {
-  const url =
-    process.env.EXPO_PUBLIC_SUPABASE_URL;
-
-  const key =
-    process.env
-      .EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (
-    url !==
-      'https://eixbmsethgrtezhdmgsh.supabase.co' ||
+    url !== 'https://eixbmsethgrtezhdmgsh.supabase.co' ||
     !key?.startsWith('sb_publishable_')
   ) {
     throw new Error(
@@ -474,20 +509,15 @@ export async function getOrderingNumber(
   }
 
   const contacts = data.numbers.filter(
-    (item: {
-      number?: unknown;
-      purpose?: unknown;
-    }) =>
+    (item: { number?: unknown; purpose?: unknown }) =>
       typeof item?.number === 'string' &&
       /^[1-9]\d{7,14}$/.test(item.number) &&
       item.purpose === 'orders',
   );
 
-  const contact =
-    contacts.find(
-      (item: { id: string }) =>
-        item.id === data.primaryId,
-    ) ?? contacts[0];
+  const contact = contacts.find(
+    (item: { id: string }) => item.id === data.primaryId,
+  ) ?? contacts[0];
 
   if (!contact) {
     throw new Error(
@@ -498,22 +528,22 @@ export async function getOrderingNumber(
   return contact.number as string;
 }
 
+/* =====================================================
+   VALIDATED WHATSAPP LINKS
+===================================================== */
+
 export function buildWhatsAppUrl(
   number: string,
   message: string,
 ): string {
   if (!/^[1-9]\d{7,14}$/.test(number)) {
-    throw new Error(
-      'Invalid ordering contact.',
-    );
+    throw new Error('Invalid ordering contact.');
   }
 
   const text = message.trim();
 
   if (!text) {
-    throw new Error(
-      'The order message is empty.',
-    );
+    throw new Error('The order message is empty.');
   }
 
   const url =
@@ -529,16 +559,10 @@ export function buildWhatsAppUrl(
   return url;
 }
 
-export async function openWhatsAppUrl(
-  url: string,
-): Promise<void> {
+export async function openWhatsAppUrl(url: string): Promise<void> {
   const parsed = new URL(url);
-
-  const number =
-    parsed.pathname.replace(/^\//, '');
-
-  const message =
-    parsed.searchParams.get('text') ?? '';
+  const number = parsed.pathname.replace(/^\//, '');
+  const message = parsed.searchParams.get('text') ?? '';
 
   if (
     parsed.protocol !== 'https:' ||
@@ -549,13 +573,10 @@ export async function openWhatsAppUrl(
     !/^[1-9]\d{7,14}$/.test(number) ||
     !message.trim()
   ) {
-    throw new Error(
-      'Invalid WhatsApp ordering link.',
-    );
+    throw new Error('Invalid WhatsApp ordering link.');
   }
 
-  const webUrl =
-    buildWhatsAppUrl(number, message);
+  const webUrl = buildWhatsAppUrl(number, message);
 
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined') {
@@ -588,7 +609,7 @@ export async function openWhatsApp(
 }
 
 /* =====================================================
-   SHARED SEASONAL APPLICATION SCREEN
+   SHARED SEASONAL SCREEN
 ===================================================== */
 
 export function Screen({
@@ -616,24 +637,15 @@ export function Screen({
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-
         behavior={
-          Platform.OS === 'ios'
-            ? 'padding'
-            : undefined
+          Platform.OS === 'ios' ? 'padding' : undefined
         }
       >
         <ScrollView
           style={styles.transparent}
-
           showsVerticalScrollIndicator={false}
-
           keyboardShouldPersistTaps="handled"
-
-          contentContainerStyle={
-            styles.scrollContent
-          }
-
+          contentContainerStyle={styles.scrollContent}
           refreshControl={
             onRefresh ? (
               <RefreshControl
@@ -648,9 +660,7 @@ export function Screen({
           <View style={styles.container}>
             {title ? (
               <View style={styles.heading}>
-                <Text style={styles.title}>
-                  {title}
-                </Text>
+                <Text style={styles.title}>{title}</Text>
 
                 {subtitle ? (
                   <Text style={styles.muted}>
@@ -668,16 +678,14 @@ export function Screen({
   );
 }
 
-/*
- * Compatibility with any older homepage imports.
- * Seasonal announcement banners are disabled.
- */
+/* Compatibility with existing homepage imports. */
+
 export function SeasonRibbon() {
   return null;
 }
 
 /* =====================================================
-   BUTTONS AND COMMON STATES
+   SHARED BUTTON
 ===================================================== */
 
 export function Button({
@@ -699,40 +707,23 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-
       accessibilityState={{
         disabled: Boolean(disabled),
       }}
-
       disabled={disabled}
       onPress={onPress}
-
       style={({ pressed }) => [
         styles.button,
-
-        secondary &&
-          styles.secondaryButton,
-
-        whatsapp && {
-          backgroundColor: '#176747',
-        },
-
-        (disabled || pressed) && {
-          opacity: 0.55,
-        },
+        secondary && styles.secondaryButton,
+        whatsapp && { backgroundColor: '#176747' },
+        (disabled || pressed) && { opacity: 0.55 },
       ]}
     >
       <Text
         style={[
           styles.buttonText,
-
-          secondary && {
-            color: palette.goldDark,
-          },
-
-          whatsapp && {
-            color: '#FFFFFF',
-          },
+          secondary && { color: palette.goldDark },
+          whatsapp && { color: '#FFFFFF' },
         ]}
       >
         {children}
@@ -740,6 +731,10 @@ export function Button({
     </Pressable>
   );
 }
+
+/* =====================================================
+   EMPTY AND LOADING STATES
+===================================================== */
 
 export function EmptyState({
   title,
@@ -782,10 +777,7 @@ export function EmptyState({
       </Text>
 
       {action && onPress ? (
-        <Button
-          onPress={onPress}
-          secondary
-        >
+        <Button onPress={onPress} secondary>
           {action}
         </Button>
       ) : null}
@@ -827,24 +819,17 @@ export function ProductPhoto({
   const palette = usePalette();
   const styles = useUI();
 
-  const [failed, setFailed] =
-    useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
 
-  const selected =
-    product.images?.[imageIndex];
+  const selected = product.images?.[imageIndex];
 
-  const uri = productImageUrl(
-    selected?.storagePath,
-  );
+  const uri = productImageUrl(selected?.storagePath);
 
   return (
     <View
       style={[
         styles.artwork,
-
-        large && {
-          aspectRatio: 1,
-        },
+        large && { aspectRatio: 1 },
       ]}
     >
       {uri && failed !== uri ? (
@@ -855,12 +840,9 @@ export function ProductPhoto({
           contentFit="contain"
           cachePolicy="memory-disk"
           transition={150}
-
           accessibilityLabel={
-            selected?.altText ??
-            product.name
+            selected?.altText ?? product.name
           }
-
           onError={() => setFailed(uri)}
         />
       ) : (
@@ -882,6 +864,9 @@ export function ProductPhoto({
 
 /* =====================================================
    PRODUCT CARD
+
+   Preserve navigation and wishlist controls.
+   Show truthful availability when inventory is known.
 ===================================================== */
 
 export function ProductCard({
@@ -898,16 +883,55 @@ export function ProductCard({
 
   const saved = useShop(state =>
     state.wishlist.some(
-      item =>
-        item.productId === product.id,
+      item => item.productId === product.id,
     ),
   );
 
-  const toggle = useShop(
-    state => state.toggleWishlist,
-  );
+  const toggle = useShop(state => state.toggleWishlist);
 
   const price = lowestPrice(product);
+
+  const stocks = product.variants.map(getStockQuantity);
+
+  const hasStock = stocks.some(
+    quantity => quantity !== null && quantity > 0,
+  );
+
+  const stockKnown =
+    stocks.length > 0 &&
+    stocks.every(quantity => quantity !== null);
+
+  function toggleSaved() {
+    const before = useShop.getState().wishlist.some(
+      item => item.productId === product.id,
+    );
+
+    toggle(product);
+
+    const after = useShop.getState().wishlist.some(
+      item => item.productId === product.id,
+    );
+
+    if (before === after) {
+      showMobileToast({
+        kind: 'error',
+        title: 'Wishlist not updated',
+        message: 'Unable to update this fragrance. Try again.',
+      });
+
+      return;
+    }
+
+    showMobileToast({
+      kind: 'success',
+      title: after
+        ? 'Saved to wishlist'
+        : 'Removed from wishlist',
+      message: `${product.name} ${
+        after ? 'has been saved.' : 'has been removed.'
+      }`,
+    });
+  }
 
   return (
     <View
@@ -918,11 +942,7 @@ export function ProductCard({
     >
       <Pressable
         accessibilityRole="button"
-
-        accessibilityLabel={
-          `View ${product.name}`
-        }
-
+        accessibilityLabel={`View ${product.name}`}
         onPress={onPress}
       >
         <ProductPhoto product={product} />
@@ -930,36 +950,20 @@ export function ProductCard({
 
       <Pressable
         accessibilityRole="button"
-
         accessibilityLabel={
           saved
             ? 'Remove from wishlist'
             : 'Add to wishlist'
         }
-
-        accessibilityState={{
-          selected: saved,
-        }}
-
-        onPress={() => toggle(product)}
-
+        accessibilityState={{ selected: saved }}
+        onPress={toggleSaved}
         style={styles.heart}
       >
         <Heart
           size={21}
           strokeWidth={1.7}
-
-          color={
-            saved
-              ? palette.danger
-              : palette.text
-          }
-
-          fill={
-            saved
-              ? palette.danger
-              : 'none'
-          }
+          color={saved ? palette.danger : palette.text}
+          fill={saved ? palette.danger : 'none'}
         />
       </Pressable>
 
@@ -972,9 +976,7 @@ export function ProductCard({
           style={styles.productBrand}
           numberOfLines={1}
         >
-          {product.brand ??
-            product.category ??
-            'Fragrance'}
+          {product.brand ?? product.category ?? 'Fragrance'}
         </Text>
 
         <Text
@@ -988,9 +990,7 @@ export function ProductCard({
           {price === null
             ? 'Price unavailable'
             : `${
-                product.variants.length > 1
-                  ? 'From '
-                  : ''
+                product.variants.length > 1 ? 'From ' : ''
               }${formatPrice(price)}`}
         </Text>
 
@@ -1003,6 +1003,25 @@ export function ProductCard({
                 : 'Standard size'}
           </Text>
         ) : null}
+
+        <Text
+          style={[
+            styles.small,
+            {
+              color: hasStock
+                ? palette.success
+                : stockKnown
+                  ? palette.danger
+                  : palette.secondary,
+            },
+          ]}
+        >
+          {hasStock
+            ? 'In stock'
+            : stockKnown
+              ? 'Out of stock'
+              : 'Check availability'}
+        </Text>
       </Pressable>
     </View>
   );
@@ -1026,11 +1045,10 @@ export function ProductGrid({
     fontScale,
   } = useWindowDimensions();
 
-  const [measurement, setMeasurement] =
-    useState({
-      width: 0,
-      windowWidth: 0,
-    });
+  const [measurement, setMeasurement] = useState({
+    width: 0,
+    windowWidth: 0,
+  });
 
   const availableWidth =
     measurement.width > 0 &&
@@ -1041,52 +1059,38 @@ export function ProductGrid({
           Math.min(windowWidth - 36, 1044),
         );
 
-  const minimumWidth =
-    144 * Math.max(1, fontScale);
-
+  const minimumWidth = 144 * Math.max(1, fontScale);
   const gap = 12;
 
   const columns = Math.max(
     1,
-
     Math.min(
       4,
-
       Math.floor(
-        (availableWidth + gap) /
-          (minimumWidth + gap),
+        (availableWidth + gap) / (minimumWidth + gap),
       ),
     ),
   );
 
   const itemWidth = Math.max(
     1,
-
     Math.floor(
-      (
-        availableWidth -
-        gap * (columns - 1)
-      ) / columns,
+      (availableWidth - gap * (columns - 1)) / columns,
     ),
   );
 
   return (
     <View
       style={styles.grid}
-
       onLayout={event => {
-        const next =
-          event.nativeEvent.layout.width;
+        const next = event.nativeEvent.layout.width;
 
         if (next > 0) {
           setMeasurement(previous =>
             previous.width === next &&
             previous.windowWidth === windowWidth
               ? previous
-              : {
-                  width: next,
-                  windowWidth,
-                },
+              : { width: next, windowWidth },
           );
         }
       }}
@@ -1096,10 +1100,7 @@ export function ProductGrid({
           key={product.id}
           product={product}
           width={itemWidth}
-
-          onPress={() =>
-            onProduct(product)
-          }
+          onPress={() => onProduct(product)}
         />
       ))}
     </View>

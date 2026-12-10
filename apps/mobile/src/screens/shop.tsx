@@ -1,13 +1,22 @@
+
 import { SHOP_PATH } from '../lib/shopping-routes';
 
-import { useFragranceDiscovery } from '../lib/fragrance-discovery';
-import { WhatsAppIcon } from '../components/whatsapp-icon';
+import {
+  useFragranceDiscovery,
+} from '../lib/fragrance-discovery';
+
+import {
+  WhatsAppIcon,
+} from '../components/whatsapp-icon';
+
+import {
+  showMobileToast,
+} from '../components/mobile-toast';
 
 import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 
@@ -30,7 +39,6 @@ import {
 import {
   useInfiniteQuery,
   useQuery,
-  useQueryClient,
 } from '@tanstack/react-query';
 
 import {
@@ -41,6 +49,7 @@ import {
   Plus,
   Search,
   X,
+  ShoppingBag,
 } from 'lucide-react-native';
 
 import {
@@ -51,21 +60,23 @@ import {
   ProductGrid,
   ProductPhoto,
   findPublicProduct,
-  getOrderingNumber,
-  openWhatsApp,
   MAX_QUANTITY,
+  MAX_BAG_LINES,
   useShop,
   useUI,
 } from '../components/commerce';
 
 import {
   loadCatalogue,
+  getStockQuantity,
+  maximumOrderQuantity,
+  remainingOrderQuantity,
+  stockStatusLabel,
   type Product,
 } from '../lib/catalogue';
 
 import {
   useCustomerSession,
-  normalizeDisplayName,
 } from '../lib/customer-auth';
 
 import {
@@ -77,76 +88,150 @@ import {
 } from '../theme/brand';
 
 /* =====================================================
+   GOLDEN ROSE PERFUME
+
+   CUSTOMER SHOP AND PRODUCT DETAIL
+
+   Features:
+   - Live catalogue
+   - Search and categories
+   - Product image gallery
+   - Fragrance recommendations
+   - Wishlist management
+   - Actual inventory limits
+   - Shared shopping bag
+   - Immediate quantity changes
+   - Global toast notifications
+   - Recorded WhatsApp checkout
+   - Phone and tablet layouts
+===================================================== */
+
+/* =====================================================
    PRODUCT DETAIL SCREEN
 ===================================================== */
 
 function ProductDetail({
   product,
   onBack,
+  checkingStock,
+  customerReady,
+  onRefresh,
 }: {
   product: Product;
   onBack: () => void;
+  checkingStock: boolean;
+  customerReady: boolean;
+  onRefresh: () => void;
 }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
 
   const palette = usePalette();
-  const ui = useUI();
-  const styles = useThemedStyles(baseStyles);
 
-  const customer = useCustomerSession();
+  const ui = useUI();
+
+  const styles =
+    useThemedStyles(baseStyles);
+
+  /* ===================================================
+     FRAGRANCE DISCOVERY AND RECOMMENDATIONS
+  =================================================== */
 
   const catalogue = useQuery({
     queryKey: ['catalogue-home'],
-    queryFn: ({ signal }) => loadCatalogue({ signal }),
+
+    queryFn: ({ signal }) =>
+      loadCatalogue({ signal }),
   });
-  const relatedProducts = useMemo(() => (catalogue.data?.items ?? []).filter(item =>
-    item.id !== product.id && (
-      (product.category && item.category === product.category) ||
-      (product.brand && item.brand === product.brand)
-    ),
-  ), [catalogue.data, product]);
-  const { recordView, recommendations } = useFragranceDiscovery(relatedProducts);
 
-  useFocusEffect(useCallback(() => {
-    recordView(product);
-  }, [product, recordView]));
+  const relatedProducts = useMemo(
+    () =>
+      (
+        catalogue.data?.items ?? []
+      ).filter(item =>
+        item.id !== product.id &&
+        (
+          (
+            product.category &&
+            item.category === product.category
+          ) ||
+          (
+            product.brand &&
+            item.brand === product.brand
+          )
+        ),
+      ),
 
+    [
+      catalogue.data,
+      product,
+    ],
+  );
 
-  const { width, fontScale } =
-    useWindowDimensions();
+  const {
+    recordView,
+    recommendations,
+  } = useFragranceDiscovery(
+    relatedProducts,
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      recordView(product);
+    }, [
+      product,
+      recordView,
+    ]),
+  );
+
+  /* ===================================================
+     RESPONSIVE PRODUCT DETAIL
+  =================================================== */
+
+  const {
+    width,
+    fontScale,
+  } = useWindowDimensions();
 
   const tablet =
-    width >= 760 && fontScale <= 1.3;
+    width >= 760 &&
+    fontScale <= 1.3;
 
-  const [variantId, setVariantId] =
-    useState('');
+  /* ===================================================
+     PRODUCT SELECTION
+  =================================================== */
 
-  const [imageIndex, setImageIndex] =
-    useState(0);
+  const [
+    variantId,
+    setVariantId,
+  ] = useState('');
 
-  const [quantity, setQuantity] =
-    useState(1);
+  const [
+    imageIndex,
+    setImageIndex,
+  ] = useState(0);
 
-  const [guestName, setGuestName] =
-    useState('');
+  const [
+    quantity,
+    setQuantity,
+  ] = useState(1);
 
-  const [showOrderDetails, setShowOrderDetails] =
-    useState(false);
+  const [
+    message,
+    setMessage,
+  ] = useState('');
 
-  const [busy, setBusy] =
-    useState(false);
+  const [
+    added,
+    setAdded,
+  ] = useState(false);
 
-  const [message, setMessage] =
-    useState('');
+  /* ===================================================
+     SHARED SHOPPING BAG AND WISHLIST
+  =================================================== */
 
-  const [added, setAdded] =
-    useState(false);
-
-  const request =
-    useRef<AbortController | null>(null);
-
-  const focused = useRef(false);
+  const bag = useShop(
+    state => state.bag,
+  );
 
   const addToBag = useShop(
     state => state.addToBag,
@@ -158,9 +243,14 @@ function ProductDetail({
 
   const saved = useShop(state =>
     state.wishlist.some(
-      item => item.productId === product.id,
+      item =>
+        item.productId === product.id,
     ),
   );
+
+  /* ===================================================
+     SELECTED PRODUCT VARIANT
+  =================================================== */
 
   const selected =
     product.variants.find(
@@ -168,201 +258,488 @@ function ProductDetail({
     ) ??
     (
       product.variants.length === 1
+
         ? product.variants[0]
+
         : undefined
     );
 
-  const totalMinor = selected
-    ? selected.priceMinor * quantity
-    : null;
+  /* ===================================================
+     CURRENT INVENTORY AND EXISTING BAG QUANTITIES
+
+     Example:
+
+       Available stock: 10
+       Already in bag: 3
+       Additional quantity allowed: 7
+
+     A customer cannot bypass the stock limit
+     by repeatedly pressing Add to bag.
+  =================================================== */
+
+  const existingQuantity =
+    selected
+
+      ? bag.reduce(
+          (total, line) =>
+            line.variantId === selected.id
+
+              ? total + line.quantity
+
+              : total,
+
+          0,
+        )
+
+      : 0;
+
+  const stock =
+    getStockQuantity(selected);
+
+  const orderLimit =
+    maximumOrderQuantity(
+      selected,
+      MAX_QUANTITY,
+    );
+
+  const remaining =
+    remainingOrderQuantity(
+      selected,
+      existingQuantity,
+      MAX_QUANTITY,
+    );
+
+  const bagCapacityReached =
+    existingQuantity === 0 &&
+    bag.length >= MAX_BAG_LINES;
+
+  const maximumAdditionalQuantity =
+    bagCapacityReached
+
+      ? 0
+
+      : remaining;
+
+  /* ===================================================
+     SELECTED PRODUCT TOTAL
+  =================================================== */
+
+  const totalMinor =
+    selected
+
+      ? selected.priceMinor * quantity
+
+      : null;
 
   const validTotal =
     totalMinor !== null &&
     Number.isSafeInteger(totalMinor) &&
     totalMinor >= 0 &&
+    Number.isSafeInteger(quantity) &&
+    quantity >= 1 &&
     selected?.currency === 'NGN';
 
-  const customerName = normalizeDisplayName(
-    customer.displayName || guestName,
-  );
+  const purchaseReady =
+    customerReady &&
+    !checkingStock &&
+    Boolean(selected) &&
+    validTotal &&
+    quantity <= maximumAdditionalQuantity;
 
-  useFocusEffect(
-    useCallback(() => {
-      focused.current = true;
+  /* ===================================================
+     PRODUCT AVAILABILITY DESCRIPTION
+  =================================================== */
 
-      return () => {
-        focused.current = false;
-        request.current?.abort();
-      };
-    }, []),
-  );
+  function purchaseIssue(): string {
+    if (!customerReady) {
+      return 'Your shopping session is loading.';
+    }
 
-  function add() {
-    if (!selected || !validTotal) return;
+    if (checkingStock) {
+      return 'Checking current availability.';
+    }
 
-    const success = addToBag(
-      product,
-      selected.id,
-      quantity,
-    );
+    if (!selected) {
+      return 'Select a fragrance size first.';
+    }
 
-    setAdded(success);
+    if (!validTotal) {
+      return 'The selected product price or quantity is invalid.';
+    }
 
-    setMessage(
-      success
-        ? 'Added to your shopping bag.'
-        : 'The bag quantity limit has been reached or this option is unavailable.',
-    );
+    if (stock === null) {
+      return 'Current stock could not be confirmed. Refresh the product.';
+    }
+
+    if (stock === 0) {
+      return 'This fragrance is currently out of stock.';
+    }
+
+    if (bagCapacityReached) {
+      return 'Your shopping bag has reached its product limit.';
+    }
+
+    if (existingQuantity >= orderLimit) {
+      return 'The maximum available quantity is already in your bag.';
+    }
+
+    if (quantity > maximumAdditionalQuantity) {
+      return (
+        `You can add only ${maximumAdditionalQuantity} more ` +
+
+        (
+          maximumAdditionalQuantity === 1
+            ? 'bottle.'
+            : 'bottles.'
+        )
+      );
+    }
+
+    return '';
   }
 
-  async function orderNow() {
+  const availabilityIssue =
+    purchaseReady
+
+      ? ''
+
+      : purchaseIssue();
+
+  /* ===================================================
+     NOTIFICATION HELPERS
+  =================================================== */
+
+  function clearFeedback() {
+    setMessage('');
+    setAdded(false);
+  }
+
+  function reportError(text: string) {
+    setAdded(false);
+
+    setMessage(text);
+
+    showMobileToast({
+      kind: 'error',
+
+      title: 'Unable to add fragrance',
+
+      message: text,
+    });
+  }
+
+  function reportSuccess(text: string) {
+    setAdded(true);
+
+    setMessage(text);
+
+    showMobileToast({
+      kind: 'success',
+
+      title: 'Added to your bag',
+
+      message: text,
+    });
+  }
+
+  /* ===================================================
+     WISHLIST ACTION WITH CONFIRMED STATE
+  =================================================== */
+
+  function changeWishlist() {
+    if (!customerReady) {
+      showMobileToast({
+        kind: 'info',
+
+        title: 'Please wait',
+
+        message:
+          'Your saved fragrances are still loading.',
+      });
+
+      return;
+    }
+
+    const previouslySaved =
+      useShop.getState().wishlist.some(
+        item =>
+          item.productId === product.id,
+      );
+
+    toggleWishlist(product);
+
+    const currentlySaved =
+      useShop.getState().wishlist.some(
+        item =>
+          item.productId === product.id,
+      );
+
     if (
-      request.current ||
-      !selected ||
-      !validTotal
+      currentlySaved === previouslySaved
+    ) {
+      showMobileToast({
+        kind: 'error',
+
+        title: 'Wishlist not updated',
+
+        message:
+          'Your saved fragrances could not be updated. Try again.',
+      });
+
+      return;
+    }
+
+    showMobileToast({
+      kind: 'success',
+
+      title:
+        currentlySaved
+
+          ? 'Saved to wishlist'
+
+          : 'Removed from wishlist',
+
+      message:
+        currentlySaved
+
+          ? `${product.name} has been saved.`
+
+          : `${product.name} has been removed from your wishlist.`,
+    });
+  }
+
+  /* ===================================================
+     SELECT PRODUCT SIZE
+  =================================================== */
+
+  function selectVariant(id: string) {
+    setVariantId(id);
+
+    setQuantity(1);
+
+    clearFeedback();
+  }
+
+  /* ===================================================
+     IMMEDIATE QUANTITY CHANGES
+
+     Quantity changes do not trigger network
+     requests.
+
+     The selector uses the most recent verified
+     catalogue stock and existing bag quantity.
+  =================================================== */
+
+  function decreaseQuantity() {
+    setQuantity(value =>
+      Math.max(1, value - 1),
+    );
+
+    clearFeedback();
+  }
+
+  function increaseQuantity() {
+    if (
+      !customerReady ||
+      checkingStock ||
+      quantity >= maximumAdditionalQuantity
     ) {
       return;
     }
 
-    setAdded(false);
-    setMessage('');
-
-    if (!customer.ready) {
-      setMessage(
-        'Your customer session is loading. Please try again.',
-      );
-      return;
-    }
-
-    if (customerName.length < 2) {
-      setShowOrderDetails(true);
-      setMessage(
-        'Enter your name to continue with this order.',
-      );
-      return;
-    }
-
-    const controller = new AbortController();
-
-    request.current = controller;
-
-    const timeout = setTimeout(
-      () => controller.abort(),
-      30_000,
+    setQuantity(value =>
+      Math.min(
+        maximumAdditionalQuantity,
+        value + 1,
+      ),
     );
 
-    setBusy(true);
-
-    try {
-      const latest =
-        await findPublicProduct(
-          {
-            productId: product.id,
-            name: product.name,
-          },
-          controller.signal,
-        );
-
-      queryClient.setQueryData(
-        [
-          'public-product',
-          product.id,
-          product.name,
-        ],
-        latest,
-      );
-
-      const variant = latest?.variants.find(
-        item => item.id === selected.id,
-      );
-
-      if (!latest || !variant) {
-        throw new Error(
-          'This fragrance option is no longer available.',
-        );
-      }
-
-      if (
-        variant.currency !== 'NGN' ||
-        !Number.isSafeInteger(variant.priceMinor) ||
-        variant.priceMinor < 0
-      ) {
-        throw new Error(
-          'The product price is unavailable.',
-        );
-      }
-
-      if (
-        variant.priceMinor !== selected.priceMinor
-      ) {
-        throw new Error(
-          'The price has changed. Review the updated price and try again.',
-        );
-      }
-
-      const verifiedTotal =
-        variant.priceMinor * quantity;
-
-      if (
-        !Number.isSafeInteger(verifiedTotal) ||
-        verifiedTotal < 0
-      ) {
-        throw new Error(
-          'Unable to verify the order total.',
-        );
-      }
-
-      const number =
-        await getOrderingNumber(
-          controller.signal,
-        );
-
-      if (
-        controller.signal.aborted ||
-        !focused.current
-      ) {
-        return;
-      }
-
-      const orderMessage = [
-        'Hello Golden Rose Perfume.',
-        'I would like to order this fragrance:',
-        `Customer: ${customerName}`,
-        `Product: ${latest.name}`,
-        variant.sizeMl
-          ? `Size: ${variant.sizeMl} ml`
-          : 'Size: Standard',
-        variant.sku
-          ? `SKU: ${variant.sku}`
-          : '',
-        `Quantity: ${quantity}`,
-        `Unit price: ${formatPrice(variant.priceMinor)}`,
-        `Estimated total: ${formatPrice(verifiedTotal)}`,
-        'Please confirm availability, delivery and payment details.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      await openWhatsApp(
-        number,
-        orderMessage,
-      );
-    } catch (issue) {
-      if (focused.current) {
-        setMessage(
-          controller.signal.aborted
-            ? 'The request timed out. Please try again.'
-            : issue instanceof Error
-              ? issue.message
-              : 'Unable to prepare the order.',
-        );
-      }
-    } finally {
-      clearTimeout(timeout);
-      request.current = null;
-      setBusy(false);
-    }
+    clearFeedback();
   }
+
+  /* ===================================================
+     ADD PRODUCT TO THE SHOPPING BAG
+
+     Re-read the actual shopping state before
+     changing it.
+
+     This prevents repeated rapid presses from
+     using an outdated rendered bag quantity.
+  =================================================== */
+
+  function add(
+    continueToCheckout = false,
+  ): boolean {
+    clearFeedback();
+
+    if (
+      !selected ||
+      !validTotal ||
+      !customerReady ||
+      checkingStock
+    ) {
+      reportError(
+        purchaseIssue() ||
+          'Select an available product option.',
+      );
+
+      return false;
+    }
+
+    const currentBag =
+      useShop.getState().bag;
+
+    const currentQuantity =
+      currentBag.reduce(
+        (total, line) =>
+          line.variantId === selected.id
+
+            ? total + line.quantity
+
+            : total,
+
+        0,
+      );
+
+    const currentMaximum =
+      remainingOrderQuantity(
+        selected,
+
+        currentQuantity,
+
+        MAX_QUANTITY,
+      );
+
+    if (
+      currentQuantity === 0 &&
+      currentBag.length >= MAX_BAG_LINES
+    ) {
+      reportError(
+        'Your shopping bag has reached its product limit.',
+      );
+
+      return false;
+    }
+
+    if (
+      quantity < 1 ||
+      !Number.isSafeInteger(quantity) ||
+      quantity > currentMaximum
+    ) {
+      reportError(
+        currentMaximum === 0
+
+          ? 'The maximum available quantity is already in your bag, or this product is unavailable.'
+
+          : `You can add only ${currentMaximum} more bottle(s).`,
+      );
+
+      return false;
+    }
+
+    const success =
+      addToBag(
+        product,
+
+        selected.id,
+
+        quantity,
+      );
+
+    if (!success) {
+      reportError(
+        'Your shopping bag could not be updated. Check the available quantity and try again.',
+      );
+
+      return false;
+    }
+
+    const updatedQuantity =
+      useShop.getState().bag.reduce(
+        (total, line) =>
+          line.variantId === selected.id
+
+            ? total + line.quantity
+
+            : total,
+
+        0,
+      );
+
+    /*
+     * Confirm that the shared shopping store
+     * accepted the expected quantity.
+     */
+
+    if (
+      updatedQuantity !==
+      currentQuantity + quantity
+    ) {
+      reportError(
+        'Your shopping bag changed unexpectedly. Open your bag to review the selected quantities.',
+      );
+
+      return false;
+    }
+
+    const addedQuantity =
+      quantity;
+
+    reportSuccess(
+      `${addedQuantity} × ${product.name} added to your shopping bag.`,
+    );
+
+    /*
+     * Keep subsequent quantity selection within
+     * the remaining available allowance.
+     */
+
+    const nextRemaining =
+      remainingOrderQuantity(
+        selected,
+
+        updatedQuantity,
+
+        MAX_QUANTITY,
+      );
+
+    setQuantity(value =>
+      Math.max(
+        1,
+
+        Math.min(
+          value,
+          nextRemaining,
+        ),
+      ),
+    );
+
+    /*
+     * Every WhatsApp purchase now passes through
+     * the shopping bag and saved enquiry workflow.
+     *
+     * Do not construct an independent WhatsApp
+     * message from the product detail page.
+     */
+
+    if (continueToCheckout) {
+      router.navigate('/bag');
+    }
+
+    return true;
+  }
+
+  /* ===================================================
+     OPEN EXISTING SHOPPING BAG
+  =================================================== */
+
+  function openBag() {
+    router.navigate('/bag');
+  }
+
+  /* ===================================================
+     PRODUCT GALLERY
+  =================================================== */
 
   const imageCount =
     product.images?.length ?? 0;
@@ -370,15 +747,31 @@ function ProductDetail({
   const currentImageIndex =
     Math.min(
       imageIndex,
-      Math.max(0, imageCount - 1),
+
+      Math.max(
+        0,
+        imageCount - 1,
+      ),
     );
 
   return (
-    <Screen>
+    <Screen
+      refreshing={checkingStock}
+      onRefresh={onRefresh}
+    >
+
+      {/* =============================================
+          PRODUCT NAVIGATION
+      ============================================= */}
+
       <View style={ui.between}>
         <Pressable
           accessibilityRole="button"
+
+          accessibilityLabel="Return to collection"
+
           onPress={onBack}
+
           style={styles.back}
         >
           <ArrowLeft
@@ -393,45 +786,69 @@ function ProductDetail({
 
         <Pressable
           accessibilityRole="button"
+
           accessibilityLabel={
             saved
+
               ? 'Remove from wishlist'
+
               : 'Add to wishlist'
           }
+
           accessibilityState={{
             selected: saved,
+            disabled: !customerReady,
           }}
-          onPress={() =>
-            toggleWishlist(product)
-          }
+
+          disabled={!customerReady}
+
+          onPress={changeWishlist}
+
           style={styles.iconButton}
         >
           <Heart
             size={23}
+
             color={
               saved
+
                 ? palette.danger
+
                 : palette.text
             }
+
             fill={
               saved
+
                 ? palette.danger
+
                 : 'none'
             }
           />
         </Pressable>
       </View>
 
+      {/* =============================================
+          RESPONSIVE PRODUCT LAYOUT
+      ============================================= */}
+
       <View
         style={[
           styles.detailLayout,
-          tablet && styles.tabletLayout,
+
+          tablet &&
+            styles.tabletLayout,
         ]}
       >
+
+        {/* PRODUCT IMAGE GALLERY */}
+
         <View
           style={[
             styles.gallery,
-            tablet && styles.tabletColumn,
+
+            tablet &&
+              styles.tabletColumn,
           ]}
         >
           <View style={styles.mainPhoto}>
@@ -445,7 +862,11 @@ function ProductDetail({
           {imageCount > 1 ? (
             <ScrollView
               horizontal
-              showsHorizontalScrollIndicator={false}
+
+              showsHorizontalScrollIndicator={
+                false
+              }
+
               contentContainerStyle={
                 styles.thumbnails
               }
@@ -456,19 +877,25 @@ function ProductDetail({
                     key={
                       `${image.storagePath}-${index}`
                     }
+
                     accessibilityRole="button"
+
                     accessibilityLabel={
                       `View photograph ${index + 1}`
                     }
+
                     accessibilityState={{
                       selected:
                         index === currentImageIndex,
                     }}
+
                     onPress={() =>
                       setImageIndex(index)
                     }
+
                     style={[
                       styles.thumbnail,
+
                       index === currentImageIndex &&
                         styles.selectedThumbnail,
                     ]}
@@ -484,10 +911,14 @@ function ProductDetail({
           ) : null}
         </View>
 
+        {/* PRODUCT INFORMATION AND PURCHASE CONTROLS */}
+
         <View
           style={[
             styles.detailInfo,
-            tablet && styles.tabletColumn,
+
+            tablet &&
+              styles.tabletColumn,
           ]}
         >
           <View style={{ gap: 8 }}>
@@ -499,6 +930,7 @@ function ProductDetail({
 
             <Text
               accessibilityRole="header"
+
               style={styles.productTitle}
             >
               {product.name}
@@ -518,7 +950,61 @@ function ProductDetail({
                 )}
               </Text>
             ) : null}
+
+            {selected ? (
+              <View style={styles.stockRow}>
+                <View
+                  style={[
+                    styles.stockDot,
+                    {
+                      backgroundColor:
+                        checkingStock
+
+                          ? palette.goldDark
+
+                          : stock === null ||
+                            stock === 0
+
+                            ? palette.danger
+
+                            : palette.success,
+                    },
+                  ]}
+                />
+
+                <Text
+                  style={[
+                    styles.stockText,
+                    {
+                      color:
+                        checkingStock
+
+                          ? palette.secondary
+
+                          : stock === null ||
+                            stock === 0
+
+                            ? palette.danger
+
+                            : palette.success,
+                    },
+                  ]}
+                >
+                  {checkingStock
+
+                    ? 'Checking current availability...'
+
+                    : stockStatusLabel(
+                        selected,
+                      )}
+                </Text>
+              </View>
+            ) : null}
           </View>
+
+          {/* =========================================
+              VARIANT AND QUANTITY SELECTION
+          ========================================= */}
 
           <View style={ui.panel}>
             <Text style={styles.label}>
@@ -529,30 +1015,78 @@ function ProductDetail({
               const active =
                 selected?.id === variant.id;
 
+              const variantStock =
+                getStockQuantity(variant);
+
               return (
                 <Pressable
                   key={variant.id}
-                  disabled={busy}
+
                   accessibilityRole="button"
+
+                  accessibilityLabel={
+                    (
+                      variant.sizeMl
+
+                        ? `${variant.sizeMl} ml`
+
+                        : 'Standard size'
+                    ) +
+
+                    ', ' +
+
+                    stockStatusLabel(variant)
+                  }
+
                   accessibilityState={{
                     selected: active,
-                    disabled: busy,
                   }}
-                  onPress={() => {
-                    setVariantId(variant.id);
-                    setMessage('');
-                    setAdded(false);
-                  }}
+
+                  onPress={() =>
+                    selectVariant(
+                      variant.id,
+                    )
+                  }
+
                   style={[
                     styles.variant,
-                    active && styles.selectedVariant,
+
+                    active &&
+                      styles.selectedVariant,
                   ]}
                 >
-                  <Text style={styles.variantName}>
-                    {variant.sizeMl
-                      ? `${variant.sizeMl} ml`
-                      : 'Standard size'}
-                  </Text>
+                  <View style={styles.variantInfo}>
+                    <Text style={styles.variantName}>
+                      {variant.sizeMl
+
+                        ? `${variant.sizeMl} ml`
+
+                        : 'Standard size'}
+                    </Text>
+
+                    <Text
+                      style={[
+                        styles.variantStock,
+                        {
+                          color:
+                            variantStock === null ||
+                            variantStock === 0
+
+                              ? palette.danger
+
+                              : palette.secondary,
+                        },
+                      ]}
+                    >
+                      {checkingStock
+
+                        ? 'Checking stock...'
+
+                        : stockStatusLabel(
+                            variant,
+                          )}
+                    </Text>
+                  </View>
 
                   <Text style={ui.price}>
                     {formatPrice(
@@ -577,6 +1111,8 @@ function ProductDetail({
               </Text>
             ) : null}
 
+            {/* QUANTITY SELECTOR */}
+
             <View style={styles.quantityRow}>
               <Text style={styles.label}>
                 Quantity
@@ -584,17 +1120,27 @@ function ProductDetail({
 
               <View style={styles.quantity}>
                 <Pressable
-                  disabled={busy || quantity <= 1}
+                  disabled={quantity <= 1}
+
                   accessibilityRole="button"
+
                   accessibilityLabel="Decrease quantity"
-                  style={styles.iconButton}
-                  onPress={() => {
-                    setQuantity(value =>
-                      Math.max(1, value - 1),
-                    );
-                    setAdded(false);
-                    setMessage('');
+
+                  accessibilityState={{
+                    disabled:
+                      quantity <= 1,
                   }}
+
+                  style={[
+                    styles.iconButton,
+
+                    quantity <= 1 &&
+                      styles.disabledControl,
+                  ]}
+
+                  onPress={
+                    decreaseQuantity
+                  }
                 >
                   <Minus
                     size={18}
@@ -602,28 +1148,50 @@ function ProductDetail({
                   />
                 </Pressable>
 
-                <Text style={styles.quantityValue}>
+                <Text
+                  accessibilityLabel={
+                    `Selected quantity ${quantity}`
+                  }
+
+                  style={
+                    styles.quantityValue
+                  }
+                >
                   {quantity}
                 </Text>
 
                 <Pressable
                   disabled={
-                    busy ||
-                    quantity >= MAX_QUANTITY
+                    !customerReady ||
+                    checkingStock ||
+                    quantity >= maximumAdditionalQuantity
                   }
+
                   accessibilityRole="button"
+
                   accessibilityLabel="Increase quantity"
-                  style={styles.iconButton}
-                  onPress={() => {
-                    setQuantity(value =>
-                      Math.min(
-                        MAX_QUANTITY,
-                        value + 1,
-                      ),
-                    );
-                    setAdded(false);
-                    setMessage('');
+
+                  accessibilityState={{
+                    disabled:
+                      !customerReady ||
+                      checkingStock ||
+                      quantity >= maximumAdditionalQuantity,
                   }}
+
+                  style={[
+                    styles.iconButton,
+
+                    (
+                      !customerReady ||
+                      checkingStock ||
+                      quantity >= maximumAdditionalQuantity
+                    ) &&
+                      styles.disabledControl,
+                  ]}
+
+                  onPress={
+                    increaseQuantity
+                  }
                 >
                   <Plus
                     size={18}
@@ -633,98 +1201,142 @@ function ProductDetail({
               </View>
             </View>
 
-            {validTotal && totalMinor !== null ? (
-              <View style={ui.between}>
-                <Text style={ui.muted}>
-                  Product total
-                </Text>
+            {selected &&
+              existingQuantity > 0 ? (
+                <View style={styles.existingBagRow}>
+                  <ShoppingBag
+                    size={16}
+                    color={palette.goldDark}
+                  />
 
-                <Text style={ui.price}>
-                  {formatPrice(totalMinor)}
+                  <Text style={ui.small}>
+                    {existingQuantity} already in your bag
+                  </Text>
+                </View>
+              ) : null}
+
+            {selected &&
+              stock !== null &&
+              stock > 0 &&
+              !checkingStock &&
+              customerReady ? (
+                <Text style={ui.small}>
+                  {maximumAdditionalQuantity > 0
+
+                    ? `You can add up to ${maximumAdditionalQuantity} more bottle(s).`
+
+                    : 'No additional quantity can currently be added.'}
                 </Text>
-              </View>
+              ) : null}
+
+            {validTotal &&
+              totalMinor !== null ? (
+                <View style={ui.between}>
+                  <Text style={ui.muted}>
+                    Product total
+                  </Text>
+
+                  <Text style={ui.price}>
+                    {formatPrice(
+                      totalMinor,
+                    )}
+                  </Text>
+                </View>
+              ) : null}
+          </View>
+
+          {/* =========================================
+              PRIMARY SHOPPING ACTIONS
+
+              Keep these above the description.
+
+              Add to bag uses the shared store.
+
+              Direct WhatsApp checkout goes through
+              the same recorded order workflow.
+          ========================================= */}
+
+          <View style={styles.purchaseActions}>
+            <Button
+              disabled={
+                !purchaseReady
+              }
+
+              onPress={() => {
+                add(false);
+              }}
+            >
+              {stock === 0
+
+                ? 'Out of stock'
+
+                : 'Add to bag'}
+            </Button>
+
+            <Pressable
+              accessibilityRole="button"
+
+              accessibilityLabel="Add to bag and continue to WhatsApp checkout"
+
+              accessibilityState={{
+                disabled:
+                  !purchaseReady,
+              }}
+
+              disabled={
+                !purchaseReady
+              }
+
+              onPress={() => {
+                add(true);
+              }}
+
+              style={({ pressed }) => [
+                styles.whatsappButton,
+
+                (
+                  !purchaseReady ||
+                  pressed
+                ) &&
+                  styles.disabledControl,
+              ]}
+            >
+              <WhatsAppIcon size={23} />
+
+              <Text style={styles.whatsappText}>
+                Add &amp; continue to WhatsApp checkout
+              </Text>
+            </Pressable>
+
+            {bag.length > 0 ? (
+              <Button
+                secondary
+
+                onPress={openBag}
+              >
+                {added ||
+                  existingQuantity > 0
+
+                  ? 'View shopping bag'
+
+                  : 'Open existing shopping bag'}
+              </Button>
             ) : null}
           </View>
 
-          {showOrderDetails &&
-          !customer.displayName ? (
-            <View style={ui.panel}>
-              <Text style={styles.label}>
-                Name for your order
-              </Text>
-
-              <TextInput
-                style={ui.input}
-                value={guestName}
-                onChangeText={setGuestName}
-                editable={!busy}
-                autoComplete="name"
-                autoCapitalize="words"
-                maxLength={80}
-                accessibilityLabel="Name for your order"
-                placeholder="Your name"
-                placeholderTextColor={palette.muted}
-              />
-
-              {!customer.user ? (
-                <Button
-                  secondary
-                  disabled={busy}
-                  onPress={() =>
-                    router.navigate({
-                      pathname: '/auth',
-                      params: {
-                        returnTo: '/shop',
-                        product: product.id,
-                        name: product.name,
-                      },
-                    })
-                  }
-                >
-                  Sign in instead
-                </Button>
-              ) : null}
-            </View>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{
-              disabled: busy || !validTotal,
-            }}
-            disabled={busy || !validTotal}
-            onPress={() => {
-              void orderNow();
-            }}
-            style={({ pressed }) => [
-              styles.whatsappButton,
-              (busy || !validTotal || pressed) &&
-                { opacity: 0.55 },
-            ]}
-          >
-            <WhatsAppIcon size={23} />
-
-            <Text style={styles.whatsappText}>
-              {busy
-                ? 'Preparing your order...'
-                : 'Order on WhatsApp'}
-            </Text>
-          </Pressable>
-
-          <Button
-            secondary
-            disabled={busy || !validTotal}
-            onPress={add}
-          >
-            Add to bag
-          </Button>
+          {/* =========================================
+              STOCK AND ACTION FEEDBACK
+          ========================================= */}
 
           {message ? (
             <Text
               accessibilityLiveRegion="polite"
+
               style={
                 added
+
                   ? styles.success
+
                   : ui.error
               }
             >
@@ -732,16 +1344,41 @@ function ProductDetail({
             </Text>
           ) : null}
 
-          {added ? (
-            <Button
-              secondary
-              onPress={() =>
-                router.navigate('/bag')
-              }
-            >
-              View shopping bag
-            </Button>
+          {availabilityIssue ? (
+            <View style={styles.availabilityNotice}>
+              <Text
+                style={
+                  checkingStock ||
+                  !selected ||
+                  !customerReady
+
+                    ? ui.small
+
+                    : ui.error
+                }
+              >
+                {availabilityIssue}
+              </Text>
+
+              {selected &&
+                stock === null &&
+                !checkingStock ? (
+                  <Button
+                    secondary
+
+                    onPress={
+                      onRefresh
+                    }
+                  >
+                    Refresh availability
+                  </Button>
+                ) : null}
+            </View>
           ) : null}
+
+          {/* =========================================
+              PRODUCT DESCRIPTION
+          ========================================= */}
 
           {product.description ? (
             <View style={ui.panel}>
@@ -755,15 +1392,41 @@ function ProductDetail({
             </View>
           ) : null}
 
+          {/* =========================================
+              FRAGRANCE RECOMMENDATIONS
+          ========================================= */}
+
           {recommendations.length ? (
             <View style={ui.panel}>
-              <Text style={ui.sectionTitle}>Similar fragrances</Text>
-              {recommendations.slice(0, 3).map(({ product: related }) => (
-                <Button key={related.id} secondary onPress={() => router.push({
-                  pathname: '/shop/[product]',
-                  params: { product: related.id, name: related.name },
-                })}>{related.name}</Button>
-              ))}
+              <Text style={ui.sectionTitle}>
+                Similar fragrances
+              </Text>
+
+              {recommendations
+                .slice(0, 3)
+                .map(({ product: related }) => (
+                  <Button
+                    key={related.id}
+
+                    secondary
+
+                    onPress={() =>
+                      router.push({
+                        pathname: '/shop/[product]',
+
+                        params: {
+                          product:
+                            related.id,
+
+                          name:
+                            related.name,
+                        },
+                      })
+                    }
+                  >
+                    {related.name}
+                  </Button>
+                ))}
             </View>
           ) : null}
 
@@ -773,11 +1436,18 @@ function ProductDetail({
             </Text>
           ) : null}
 
+          {/* =========================================
+              ORDER INFORMATION
+
+              No payment is collected on this screen.
+          ========================================= */}
+
           <Text style={ui.small}>
-            Your name and selected product details
-            will be included in the WhatsApp order
-            request. Golden Rose will confirm
-            availability, delivery and payment.
+            Review your selections in the shopping bag.
+            Your order request will be saved before
+            WhatsApp opens. Golden Rose will confirm
+            final availability, delivery and invoice
+            details before requesting payment.
           </Text>
         </View>
       </View>
@@ -791,9 +1461,15 @@ function ProductDetail({
 
 export default function ShopScreen() {
   const router = useRouter();
-  const customer = useCustomerSession();
-  const palette = usePalette();
-  const ui = useUI();
+
+  const customer =
+    useCustomerSession();
+
+  const palette =
+    usePalette();
+
+  const ui =
+    useUI();
 
   const styles =
     useThemedStyles(baseStyles);
@@ -806,43 +1482,88 @@ export default function ShopScreen() {
 
   const productId =
     typeof params.product === 'string'
+
       ? params.product
+
       : '';
 
   const productName =
     typeof params.name === 'string'
+
       ? params.name
+
       : '';
 
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const category = typeof params.category === 'string' ? params.category : '';
+  const [
+    search,
+    setSearch,
+  ] = useState('');
+
+  const [
+    query,
+    setQuery,
+  ] = useState('');
+
+  const category =
+    typeof params.category === 'string'
+
+      ? params.category
+
+      : '';
+
+  /* ===================================================
+     DEBOUNCED CATALOGUE SEARCH
+  =================================================== */
 
   useEffect(() => {
     const timeout = setTimeout(
-      () => setQuery(search.trim().slice(0, 120)),
+      () =>
+        setQuery(
+          search.trim().slice(0, 120),
+        ),
+
       300,
     );
 
-    return () => clearTimeout(timeout);
+    return () =>
+      clearTimeout(timeout);
   }, [search]);
 
-  const searchTerm = query || category;
+  const searchTerm =
+    query || category;
+
+  /* ===================================================
+     PRODUCT CATEGORIES
+  =================================================== */
 
   const allCategories = useQuery({
     queryKey: ['catalogue-home'],
+
     queryFn: ({ signal }) =>
       loadCatalogue({ signal }),
   });
 
+  /* ===================================================
+     PAGINATED SHOP CATALOGUE
+  =================================================== */
+
   const catalogue = useInfiniteQuery({
-    queryKey: ['customer-shop', searchTerm],
+    queryKey: [
+      'customer-shop',
+      searchTerm,
+    ],
+
     initialPageParam: 0,
 
-    queryFn: ({ pageParam, signal }) =>
+    queryFn: ({
+      pageParam,
+      signal,
+    }) =>
       loadCatalogue({
         search: searchTerm,
+
         offset: pageParam,
+
         signal,
       }),
 
@@ -850,10 +1571,21 @@ export default function ShopScreen() {
       page.nextOffset,
   });
 
+  /* ===================================================
+     CURRENT PRODUCT AND INVENTORY
+
+     The product refreshes when the customer
+     returns to its screen.
+
+     Quantity changes do not trigger this query.
+  =================================================== */
+
   const detail = useQuery({
     queryKey: [
       'public-product',
+
       productId,
+
       productName,
     ],
 
@@ -861,67 +1593,132 @@ export default function ShopScreen() {
       findPublicProduct(
         {
           productId,
+
           name: productName,
         },
+
         signal,
       ),
 
-    enabled: Boolean(productId),
+    enabled:
+      Boolean(productId),
 
-    staleTime: 30_000,
+    staleTime:
+      30_000,
   });
 
+  const refetchDetail =
+    detail.refetch;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!productId) {
+        return;
+      }
+
+      void refetchDetail({
+        cancelRefetch: false,
+      });
+    }, [
+      productId,
+      productName,
+      refetchDetail,
+    ]),
+  );
+
+  /* ===================================================
+     CATALOGUE PRODUCT DEDUPLICATION
+  =================================================== */
+
   const products = useMemo(() => {
-    const unique = new Map<string, Product>();
+    const unique =
+      new Map<string, Product>();
 
     for (
       const page of
         catalogue.data?.pages ?? []
     ) {
-      for (const product of page.items) {
-        unique.set(product.id, product);
+      for (
+        const product of page.items
+      ) {
+        unique.set(
+          product.id,
+          product,
+        );
       }
     }
 
-    const items = Array.from(unique.values());
+    const items =
+      Array.from(
+        unique.values(),
+      );
 
     return category
+
       ? items.filter(
-          product => product.category === category,
+          product =>
+            product.category === category,
         )
+
       : items;
-  }, [catalogue.data, category]);
+  }, [
+    catalogue.data,
+    category,
+  ]);
 
   const categories =
     allCategories.data?.categories ?? [];
 
+  /* ===================================================
+     SHOP NAVIGATION
+  =================================================== */
+
   function closeDetail() {
-    if (router.canGoBack()) router.back();
-    else router.replace(SHOP_PATH);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(
+        SHOP_PATH,
+      );
+    }
   }
 
-  function openProduct(product: Product) {
-    router.push({ pathname: '/shop/[product]', params: {
-      product: product.id,
-      name: product.name,
-    } });
+  function openProduct(
+    product: Product,
+  ) {
+    router.push({
+      pathname: '/shop/[product]',
+
+      params: {
+        product:
+          product.id,
+
+        name:
+          product.name,
+      },
+    });
   }
 
   function clearFilters() {
     setSearch('');
+
     setQuery('');
 
     router.setParams({
       category: '',
+
       product: '',
+
       name: '',
     });
   }
 
-  /*
-   * A product request is handled exclusively
-   * by the product detail screen.
-   */
+  /* ===================================================
+     PRODUCT DETAIL ROUTE
+
+     Product selection must open its own detail
+     screen instead of redirecting to the bag.
+  =================================================== */
 
   if (productId) {
     if (detail.isPending) {
@@ -937,16 +1734,22 @@ export default function ShopScreen() {
         <Screen title="Fragrance">
           <EmptyState
             title="Unable to load fragrance"
+
             description="Check your connection and try again."
+
             action="Retry"
+
             onPress={() => {
-              void detail.refetch();
+              void refetchDetail();
             }}
           />
 
           <Button
             secondary
-            onPress={closeDetail}
+
+            onPress={
+              closeDetail
+            }
           >
             Return to shop
           </Button>
@@ -959,9 +1762,14 @@ export default function ShopScreen() {
         <Screen title="Fragrance">
           <EmptyState
             title="Product unavailable"
+
             description="This fragrance is no longer available."
+
             action="Return to shop"
-            onPress={closeDetail}
+
+            onPress={
+              closeDetail
+            }
           />
         </Screen>
       );
@@ -969,26 +1777,64 @@ export default function ShopScreen() {
 
     return (
       <ProductDetail
-        key={detail.data.id + ':' + (customer.user?.id ?? 'guest')}
-        product={detail.data}
-        onBack={closeDetail}
+        key={
+          detail.data.id +
+
+          ':' +
+
+          (
+            customer.user?.id ??
+            'guest'
+          )
+        }
+
+        product={
+          detail.data
+        }
+
+        onBack={
+          closeDetail
+        }
+
+        checkingStock={
+          detail.isFetching
+        }
+
+        customerReady={
+          customer.ready
+        }
+
+        onRefresh={() => {
+          void refetchDetail();
+        }}
       />
     );
   }
 
+  /* ===================================================
+     MAIN SHOP CATALOGUE
+  =================================================== */
+
   return (
     <Screen
       title="Shop"
+
       subtitle="Explore the fragrance collection"
+
       refreshing={
         catalogue.isRefetching &&
         !catalogue.isFetchingNextPage
       }
+
       onRefresh={() => {
         void catalogue.refetch();
+
         void allCategories.refetch();
       }}
     >
+
+      {/* SEARCH */}
+
       <View style={styles.search}>
         <Search
           size={21}
@@ -997,48 +1843,90 @@ export default function ShopScreen() {
 
         <TextInput
           value={search}
-          onChangeText={setSearch}
-          style={styles.searchInput}
+
+          onChangeText={
+            setSearch
+          }
+
+          style={
+            styles.searchInput
+          }
+
           maxLength={120}
+
           placeholder="Search perfumes, brands..."
-          placeholderTextColor={palette.muted}
+
+          placeholderTextColor={
+            palette.muted
+          }
+
           accessibilityLabel="Search fragrances"
+
           autoCorrect={false}
+
           returnKeyType="search"
         />
 
         {search ? (
           <Pressable
             accessibilityRole="button"
+
             accessibilityLabel="Clear search"
-            onPress={() => setSearch('')}
-            style={styles.iconButton}
+
+            onPress={() =>
+              setSearch('')
+            }
+
+            style={
+              styles.iconButton
+            }
           >
-            <X size={19} color={palette.secondary} />
+            <X
+              size={19}
+              color={palette.secondary}
+            />
           </Pressable>
         ) : null}
       </View>
 
+      {/* CATEGORY NAVIGATION */}
+
       <ScrollView
         horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.categories}
-      >
-        {['', ...categories].map(item => (
-          <Pressable
-            key={item || 'all'}
-            accessibilityRole="button"
-            accessibilityState={{
-              selected: item === category,
-            }}
-            onPress={() => {
 
+        showsHorizontalScrollIndicator={
+          false
+        }
+
+        contentContainerStyle={
+          styles.categories
+        }
+      >
+        {[
+          '',
+          ...categories,
+        ].map(item => (
+          <Pressable
+            key={
+              item || 'all'
+            }
+
+            accessibilityRole="button"
+
+            accessibilityState={{
+              selected:
+                item === category,
+            }}
+
+            onPress={() => {
               router.setParams({
                 category: item,
               });
             }}
+
             style={[
               styles.chip,
+
               item === category &&
                 styles.selectedChip,
             ]}
@@ -1046,93 +1934,143 @@ export default function ShopScreen() {
             <Text
               style={[
                 styles.chipText,
+
                 item === category && {
-                  color: palette.white,
+                  color:
+                    palette.white,
                 },
               ]}
             >
-              {item || 'All fragrances'}
+              {item ||
+                'All fragrances'}
             </Text>
           </Pressable>
         ))}
       </ScrollView>
 
+      {/* =============================================
+          CATALOGUE CONTENT
+      ============================================= */}
+
       {catalogue.isPending ? (
+
         <Loading />
+
       ) : catalogue.isError &&
-        !catalogue.data ? (
+          !catalogue.data ? (
+
         <EmptyState
           title="Collection unavailable"
+
           description="Unable to load the catalogue."
+
           action="Try again"
+
           onPress={() => {
             void catalogue.refetch();
           }}
         />
+
       ) : products.length ? (
+
         <>
           <Text style={ui.small}>
             {products.length} fragrances loaded
           </Text>
 
           <ProductGrid
-            products={products}
-            onProduct={openProduct}
+            products={
+              products
+            }
+
+            onProduct={
+              openProduct
+            }
           />
         </>
+
       ) : (
+
         <EmptyState
           title={
             query || category
+
               ? 'No matching fragrances loaded'
+
               : 'No products available yet'
           }
+
           description={
             catalogue.hasNextPage
+
               ? 'Load more products to continue browsing.'
+
               : 'Try another search or refresh the collection.'
           }
+
           action={
             query || category
+
               ? 'Clear filters'
+
               : 'Refresh collection'
           }
+
           onPress={
             query || category
+
               ? clearFilters
+
               : () => {
                   void catalogue.refetch();
                 }
           }
         />
+
       )}
 
+      {/* REFRESH ERROR */}
+
       {catalogue.isRefetchError &&
-      !catalogue.isFetchNextPageError ? (
-        <Text style={ui.error}>
-          Unable to refresh the collection.
-          Previously loaded products are shown.
-        </Text>
-      ) : null}
+        !catalogue.isFetchNextPageError ? (
+          <Text style={ui.error}>
+            Unable to refresh the collection.
+            Previously loaded products are shown.
+          </Text>
+        ) : null}
+
+      {/* LOAD MORE PRODUCTS */}
 
       {catalogue.hasNextPage ? (
         <Button
           secondary
-          disabled={catalogue.isFetchingNextPage}
+
+          disabled={
+            catalogue.isFetchingNextPage
+          }
+
           onPress={() => {
             void catalogue.fetchNextPage();
           }}
         >
           {catalogue.isFetchingNextPage
+
             ? 'Loading...'
+
             : catalogue.isFetchNextPageError
+
               ? 'Retry loading more'
+
               : 'Load more fragrances'}
         </Button>
       ) : null}
     </Screen>
   );
 }
+
+/* =====================================================
+   RESPONSIVE THEMED STYLES
+===================================================== */
 
 const baseStyles = StyleSheet.create({
   search: {
@@ -1191,6 +2129,10 @@ const baseStyles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  disabledControl: {
+    opacity: 0.45,
   },
 
   link: {
@@ -1274,6 +2216,28 @@ const baseStyles = StyleSheet.create({
     color: colors.goldDark,
   },
 
+  stockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 24,
+  },
+
+  stockDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
+
+  stockText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+
   label: {
     fontSize: 14,
     fontWeight: '700',
@@ -1281,7 +2245,7 @@ const baseStyles = StyleSheet.create({
   },
 
   variant: {
-    minHeight: 50,
+    minHeight: 58,
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
@@ -1298,12 +2262,21 @@ const baseStyles = StyleSheet.create({
     backgroundColor: colors.cream,
   },
 
-  variantName: {
+  variantInfo: {
     flex: 1,
-    minWidth: 65,
+    minWidth: 85,
+    gap: 4,
+  },
+
+  variantName: {
     fontSize: 13,
     fontWeight: '600',
     color: colors.text,
+  },
+
+  variantStock: {
+    fontSize: 11,
+    lineHeight: 16,
   },
 
   quantityRow: {
@@ -1328,6 +2301,18 @@ const baseStyles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+
+  existingBagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+
+  purchaseActions: {
+    gap: 10,
+    minWidth: 0,
   },
 
   whatsappButton: {
@@ -1348,11 +2333,17 @@ const baseStyles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
     textAlign: 'center',
+    lineHeight: 21,
+  },
+
+  availabilityNotice: {
+    gap: 10,
   },
 
   success: {
     color: colors.success,
     fontSize: 14,
     textAlign: 'center',
+    lineHeight: 21,
   },
 });

@@ -1,16 +1,23 @@
 
-/* =========================================================
+/* =====================================================
    GOLDEN ROSE PERFUME — MOBILE ORDER LINKS
 
-   Android, iPhone and iPad use the same order-review
-   routes as the Golden Rose website.
+   Official website:
+   https://goldenroseperfume.com.ng
 
-   Configure EXPO_PUBLIC_SITE_URL with the official
-   website address before producing release builds.
-========================================================= */
+   The legacy Vercel deployment remains available
+   as secondary infrastructure, but newly generated
+   customer order links use the official domain.
+===================================================== */
 
-const DEFAULT_SITE_URL =
-  'https://golden-rose-perfume.vercel.app';
+export const GOLDEN_ROSE_SITE_URL =
+  'https://goldenroseperfume.com.ng';
+
+const APPROVED_HOSTS = new Set([
+  'goldenroseperfume.com.ng',
+  'www.goldenroseperfume.com.ng',
+  'golden-rose-perfume.vercel.app',
+]);
 
 const REFERENCE =
   /^GR-WA-[0-9]{7,18}$/;
@@ -18,9 +25,14 @@ const REFERENCE =
 const TOKEN =
   /^[a-f0-9]{64}$/;
 
-/* =========================================================
-   VALIDATED WEBSITE ORIGIN
-========================================================= */
+/* =====================================================
+   VALIDATED OFFICIAL WEBSITE ORIGIN
+
+   Accept existing Golden Rose configurations.
+   Reject unrelated domains and malformed URLs.
+
+   Always return the permanent official origin.
+===================================================== */
 
 export function resolveOrderSiteOrigin(
   configured?: string,
@@ -28,13 +40,21 @@ export function resolveOrderSiteOrigin(
   const raw =
     configured?.trim() ||
     process.env.EXPO_PUBLIC_SITE_URL?.trim() ||
-    DEFAULT_SITE_URL;
+    GOLDEN_ROSE_SITE_URL;
 
-  const url = new URL(
-    raw.includes('://')
-      ? raw
-      : `https://${raw}`,
-  );
+  let url: URL;
+
+  try {
+    url = new URL(
+      raw.includes('://')
+        ? raw
+        : `https://${raw}`,
+    );
+  } catch {
+    throw new Error(
+      'The Golden Rose order-link address is invalid.',
+    );
+  }
 
   if (
     url.protocol !== 'https:' ||
@@ -43,19 +63,23 @@ export function resolveOrderSiteOrigin(
     url.port ||
     url.pathname !== '/' ||
     url.search ||
-    url.hash
+    url.hash ||
+    !APPROVED_HOSTS.has(url.hostname)
   ) {
     throw new Error(
       'The Golden Rose order-link address is invalid.',
     );
   }
 
-  return url.origin;
+  return GOLDEN_ROSE_SITE_URL;
 }
 
-/* =========================================================
-   OWNER ORDER MANAGEMENT URL
-========================================================= */
+/* =====================================================
+   AUTHENTICATED OWNER ORDER MANAGEMENT URL
+
+   The order reference does not grant authorization.
+   The website independently verifies the owner.
+===================================================== */
 
 export function buildOrderReviewUrl(
   reference: string,
@@ -68,15 +92,18 @@ export function buildOrderReviewUrl(
   }
 
   return (
-    `${resolveOrderSiteOrigin(configured)}` +
-    `/workspace/customer-orders/` +
+    resolveOrderSiteOrigin(configured) +
+    '/workspace/customer-orders/' +
     encodeURIComponent(reference)
   );
 }
 
-/* =========================================================
-   CUSTOMER ORDER SUMMARY URL
-========================================================= */
+/* =====================================================
+   PRIVATE CUSTOMER ORDER SUMMARY URL
+
+   Preserve the existing token-based customer review
+   route and never expose the token unnecessarily.
+===================================================== */
 
 export function buildCustomerOrderReviewUrl(
   token: string,
@@ -89,26 +116,34 @@ export function buildCustomerOrderReviewUrl(
   }
 
   return (
-    `${resolveOrderSiteOrigin(configured)}` +
-    `/order-review/` +
+    resolveOrderSiteOrigin(configured) +
+    '/order-review/' +
     encodeURIComponent(token)
   );
 }
 
-/* =========================================================
+/* =====================================================
    WHATSAPP ORDER REQUEST MESSAGE
 
-   Saving the order takes place before WhatsApp opens.
+   The order must already exist in the database.
 
-   Opening WhatsApp does not establish that the message
-   has been sent, payment has been received or the
-   customer order has been fulfilled.
-========================================================= */
+   Do not include customer email addresses, private
+   delivery information or full product selections
+   in the WhatsApp message.
+
+   The owner retrieves those details through the
+   authenticated order-management page.
+===================================================== */
 
 export function buildOrderRequestMessage(
   reference: string,
   configured?: string,
 ): string {
+  const reviewUrl = buildOrderReviewUrl(
+    reference,
+    configured,
+  );
+
   return [
     'Hello Golden Rose Perfume.',
 
@@ -118,10 +153,7 @@ export function buildOrderRequestMessage(
 
     'Review and confirm my order:',
 
-    buildOrderReviewUrl(
-      reference,
-      configured,
-    ),
+    reviewUrl,
 
     'Please confirm product availability, delivery and the final amount payable before I make a bank transfer.',
   ].join('\n\n');

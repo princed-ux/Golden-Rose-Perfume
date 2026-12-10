@@ -1,3 +1,4 @@
+
 import {
   useCallback,
   useEffect,
@@ -13,11 +14,7 @@ import {
   View,
 } from 'react-native';
 
-import {
-  useFocusEffect,
-  useRouter,
-} from 'expo-router';
-
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 
@@ -43,8 +40,14 @@ import {
   getOrderingNumber,
   openWhatsApp,
   MAX_QUANTITY,
+  MAX_BAG_LINES,
   useUI,
 } from '../components/commerce';
+
+import {
+  showMobileToast,
+  dismissMobileToast,
+} from '../components/mobile-toast';
 
 import {
   useCustomerSession,
@@ -67,8 +70,21 @@ import {
   type DeliveryAddress,
 } from '../lib/customer-delivery';
 
+import {
+  getStockQuantity,
+  maximumOrderQuantity,
+  stockStatusLabel,
+  type Product,
+  type ProductVariant,
+} from '../lib/catalogue';
+
 import { SHOP_PATH } from '../lib/shopping-routes';
-import { buildOrderRequestMessage, resolveOrderSiteOrigin } from '../lib/order-link';
+
+import {
+  buildOrderRequestMessage,
+  resolveOrderSiteOrigin,
+} from '../lib/order-link';
+
 import { WhatsAppIcon } from '../components/whatsapp-icon';
 
 import {
@@ -78,8 +94,6 @@ import {
   useThemedStyles,
 } from '../theme/brand';
 
-import type { Product } from '../lib/catalogue';
-
 /* =====================================================
    GOLDEN ROSE — CUSTOMER SHOPPING BAG
 ===================================================== */
@@ -88,8 +102,7 @@ function clean(value: string) {
   return value.replace(/\s+/g, ' ').trim();
 }
 
-type CustomerSession =
-  ReturnType<typeof useCustomerSession>;
+type CustomerSession = ReturnType<typeof useCustomerSession>;
 
 type RequestAttempt = {
   fingerprint: string;
@@ -101,6 +114,8 @@ type VerifiedLine = {
   priceMinor: number;
   quantity: number;
 };
+
+const MAX_TOTAL_MINOR = 9_000_000_000_000_000;
 
 /* =====================================================
    ACCOUNT-SCOPED CHECKOUT
@@ -118,39 +133,38 @@ function ShoppingBagContent({
   const ui = useUI();
   const styles = useThemedStyles(baseStyles);
 
-  const viewer =
-    customer.user?.id ?? null;
+  const viewer = customer.user?.id ?? null;
 
-  const deliveryProfile =
-    useCustomerDelivery(
-      viewer,
-      customer.ready,
-    );
+  const deliveryProfile = useCustomerDelivery(
+    viewer,
+    customer.ready,
+  );
 
-  const refreshDelivery =
-    deliveryProfile.refetch;
+  const refreshDelivery = deliveryProfile.refetch;
 
-  const bag =
-    useShop(state => state.bag);
+  const bag = useShop(state => state.bag);
+  const setQuantity = useShop(state => state.setQuantity);
+  const remove = useShop(state => state.removeFromBag);
 
-  const setQuantity =
-    useShop(state => state.setQuantity);
+  const saved = useSavedProducts(bag);
 
-  const remove =
-    useShop(state => state.removeFromBag);
+  const refreshSavedRef = useRef(saved.refresh);
 
-  const saved =
-    useSavedProducts(bag);
+  useEffect(() => {
+    refreshSavedRef.current = saved.refresh;
+  }, [saved.refresh]);
+
+  /* CUSTOMER DETAILS */
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [delivery, setDelivery] = useState('');
 
-  const [
-    selectedAddress,
-    setSelectedAddress,
-  ] = useState<string | null>(null);
+  const [selectedAddress, setSelectedAddress] =
+    useState<string | null>(null);
+
+  /* CHECKOUT STATE */
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -159,19 +173,19 @@ function ShoppingBagContent({
   const [lastEnquiry, setLastEnquiry] =
     useState<OrderEnquiry | null>(null);
 
-  const request =
-    useRef<AbortController | null>(null);
+  const [canResend, setCanResend] = useState(false);
 
-  const attempt =
-    useRef<RequestAttempt | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const attempt = useRef<RequestAttempt | null>(null);
+  const focused = useRef(false);
 
-  const focused =
-    useRef(false);
+  const checkoutToastId = useRef<number | null>(null);
 
   /*
    * Manually edited fields must not be overwritten
-   * when account information arrives asynchronously.
+   * when profile information arrives asynchronously.
    */
+
   const touched = useRef({
     name: false,
     phone: false,
@@ -204,22 +218,13 @@ function ShoppingBagContent({
       );
     }
 
-    if (
-      !touched.current.delivery &&
-      deliveryProfile.data
-    ) {
-      const preferred =
-        preferredDeliveryAddress(
-          deliveryProfile.data,
-        );
-
-      setDelivery(
-        preferred?.details ?? '',
+    if (!touched.current.delivery && deliveryProfile.data) {
+      const preferred = preferredDeliveryAddress(
+        deliveryProfile.data,
       );
 
-      setSelectedAddress(
-        preferred?.id ?? null,
-      );
+      setDelivery(preferred?.details ?? '');
+      setSelectedAddress(preferred?.id ?? null);
     }
   }, [
     customer.ready,
@@ -231,11 +236,16 @@ function ShoppingBagContent({
 
   /* ===================================================
      SCREEN FOCUS AND REQUEST CANCELLATION
+
+     Refresh saved product availability when entering
+     the bag, not every time a quantity changes.
   =================================================== */
 
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
+
+      void refreshSavedRef.current();
 
       if (viewer && customer.ready) {
         void refreshDelivery();
@@ -243,7 +253,6 @@ function ShoppingBagContent({
 
       return () => {
         focused.current = false;
-
         request.current?.abort();
       };
     }, [
@@ -254,103 +263,375 @@ function ShoppingBagContent({
   );
 
   /* ===================================================
-     SAVED ADDRESS SELECTION
+     TOAST AND INLINE FEEDBACK
+  =================================================== */
+
+  function clearError() {
+    setError('');
+
+    if (checkoutToastId.current !== null) {
+      dismissMobileToast(checkoutToastId.current);
+      checkoutToastId.current = null;
+    }
+  }
+
+  function reportError(
+    message: string,
+    title = 'Order could not be prepared',
+  ) {
+    setError(message);
+
+    checkoutToastId.current = showMobileToast({
+      kind: 'error',
+      title,
+      message,
+    });
+  }
+
+  function reportSuccess(
+    message: string,
+    title: string,
+  ) {
+    setError('');
+    setNotice(message);
+
+    checkoutToastId.current = showMobileToast({
+      kind: 'success',
+      title,
+      message,
+    });
+  }
+
+  /* ===================================================
+     SAVED DELIVERY INFORMATION
   =================================================== */
 
   function selectAddress(address: DeliveryAddress) {
-    if (busy) return;
+    if (busy || request.current) return;
 
     touched.current.delivery = true;
-
     setDelivery(address.details);
-
     setSelectedAddress(address.id);
-
-    setError('');
+    clearError();
   }
 
   function editDelivery(value: string) {
     touched.current.delivery = true;
-
     setSelectedAddress(null);
-
     setDelivery(value);
+    clearError();
   }
 
   function useSavedPhone() {
     if (
       busy ||
+      request.current ||
       !deliveryProfile.data?.phone
     ) {
       return;
     }
 
     touched.current.phone = true;
-
-    setPhone(
-      deliveryProfile.data.phone,
-    );
+    setPhone(deliveryProfile.data.phone);
+    clearError();
   }
 
   /* ===================================================
      CART CALCULATIONS
+
+     A product can remain in the bag even when stock
+     changes, allowing the customer to correct it.
+
+     Checkout is disabled until all selected
+     quantities can be confirmed.
   =================================================== */
 
   const rows = bag.map(line => {
-    const product =
-      saved.products.get(line.productId);
+    const product = saved.products.get(line.productId);
 
-    const variant =
-      product?.variants.find(
-        item => item.id === line.variantId,
-      );
+    const variant = product?.variants.find(
+      item => item.id === line.variantId,
+    );
+
+    const stock = getStockQuantity(variant);
+
+    const maximum = maximumOrderQuantity(
+      variant,
+      MAX_QUANTITY,
+    );
+
+    const calculatedAmount = variant
+      ? variant.priceMinor * line.quantity
+      : null;
 
     const amount =
-      variant
-        ? variant.priceMinor * line.quantity
+      calculatedAmount !== null &&
+      Number.isSafeInteger(calculatedAmount) &&
+      calculatedAmount >= 0 &&
+      variant?.currency === 'NGN'
+        ? calculatedAmount
         : null;
+
+    let issue = '';
+
+    if (!product || !variant || amount === null) {
+      issue = 'Product information is unavailable.';
+    } else if (stock === null) {
+      issue = 'Current inventory could not be confirmed.';
+    } else if (stock === 0) {
+      issue = 'This fragrance is currently out of stock.';
+    } else if (
+      !Number.isSafeInteger(line.quantity) ||
+      line.quantity < 1 ||
+      line.quantity > maximum
+    ) {
+      issue = `Reduce the quantity to ${maximum} or fewer.`;
+    }
 
     return {
       line,
       product,
       variant,
-
-      amount:
-        amount !== null &&
-        Number.isSafeInteger(amount) &&
-        amount >= 0 &&
-        variant?.currency === 'NGN'
-          ? amount
-          : null,
+      stock,
+      maximum,
+      amount,
+      issue,
     };
   });
 
   const subtotal = rows.reduce(
-    (sum, row) =>
-      sum + (row.amount ?? 0),
+    (sum, row) => sum + (row.amount ?? 0),
     0,
   );
 
   const totalValid =
     Number.isSafeInteger(subtotal) &&
     subtotal >= 0 &&
-    subtotal <= 9_000_000_000_000_000;
+    subtotal <= MAX_TOTAL_MINOR;
 
-  const unavailable = rows.some(
-    row =>
-      !row.product ||
-      !row.variant ||
-      row.amount === null,
-  );
+  const unavailable = rows.some(row => Boolean(row.issue));
+
+  const checkingStock =
+    saved.loading || saved.refreshing;
 
   const checkoutReady =
     customer.ready &&
     bag.length > 0 &&
-    bag.length <= 50 &&
-    !saved.loading &&
+    bag.length <= MAX_BAG_LINES &&
+    !checkingStock &&
     !saved.error &&
     !unavailable &&
     totalValid;
+
+  /* ===================================================
+     SHARED SHOPPING BAG UPDATES
+
+     Read the current store quantity at the moment
+     of pressing, not a stale rendered quantity.
+  =================================================== */
+
+  function updateQuantity(
+    variantId: string,
+    variant: ProductVariant | undefined,
+    adjustment: -1 | 1,
+  ) {
+    if (
+      busy ||
+      request.current ||
+      !customer.ready
+    ) {
+      return;
+    }
+
+    const current = useShop.getState().bag.find(
+      item => item.variantId === variantId,
+    );
+
+    if (!current) return;
+
+    clearError();
+
+    if (adjustment === 1) {
+      if (checkingStock || saved.error) {
+        reportError(
+          'Refresh availability before increasing this quantity.',
+          'Stock not confirmed',
+        );
+
+        return;
+      }
+
+      const maximum = maximumOrderQuantity(
+        variant,
+        MAX_QUANTITY,
+      );
+
+      if (current.quantity >= maximum) {
+        reportError(
+          maximum === 0
+            ? 'This fragrance is unavailable.'
+            : `Only ${maximum} bottle(s) can currently be ordered.`,
+          'Stock limit reached',
+        );
+
+        return;
+      }
+    }
+
+    const next = current.quantity + adjustment;
+
+    const success = setQuantity(
+      variantId,
+      next,
+      variant,
+    );
+
+    if (!success) {
+      reportError(
+        'This quantity could not be saved. Review the current availability.',
+        'Bag not updated',
+      );
+
+      return;
+    }
+
+    if (next === 0) {
+      showMobileToast({
+        kind: 'success',
+        title: 'Removed from bag',
+        message: `${current.name} has been removed.`,
+      });
+    }
+
+    /*
+     * Normal + and - actions update quantities and
+     * totals immediately without showing a toast
+     * for every individual button press.
+     */
+  }
+
+  function removeProduct(variantId: string) {
+    if (
+      busy ||
+      request.current ||
+      !customer.ready
+    ) {
+      return;
+    }
+
+    const current = useShop.getState().bag.find(
+      item => item.variantId === variantId,
+    );
+
+    if (!current) return;
+
+    remove(variantId);
+    clearError();
+
+    if (
+      useShop.getState().bag.some(
+        item => item.variantId === variantId,
+      )
+    ) {
+      reportError(
+        'The fragrance could not be removed.',
+        'Bag not updated',
+      );
+
+      return;
+    }
+
+    showMobileToast({
+      kind: 'success',
+      title: 'Removed from bag',
+      message: `${current.name} has been removed.`,
+    });
+  }
+
+  function reduceToAvailable(
+    variantId: string,
+    variant: ProductVariant | undefined,
+  ) {
+    if (
+      busy ||
+      request.current ||
+      !customer.ready ||
+      checkingStock ||
+      saved.error
+    ) {
+      return;
+    }
+
+    const maximum = maximumOrderQuantity(
+      variant,
+      MAX_QUANTITY,
+    );
+
+    const current = useShop.getState().bag.find(
+      item => item.variantId === variantId,
+    );
+
+    if (
+      !current ||
+      maximum < 1 ||
+      maximum >= current.quantity
+    ) {
+      return;
+    }
+
+    if (setQuantity(variantId, maximum, variant)) {
+      clearError();
+
+      showMobileToast({
+        kind: 'success',
+        title: 'Quantity updated',
+        message: `${current.name}: ${maximum} bottle(s) selected.`,
+      });
+    } else {
+      reportError(
+        'Unable to adjust this quantity.',
+        'Bag not updated',
+      );
+    }
+  }
+
+  async function refreshAvailability() {
+    if (busy || request.current) return;
+
+    clearError();
+
+    try {
+      const results = await saved.refresh();
+
+      if (
+        results.some(
+          result => result.isError || !result.data,
+        )
+      ) {
+        reportError(
+          'Some product information is unavailable. Review your shopping bag.',
+          'Availability not confirmed',
+        );
+
+        return;
+      }
+
+      if (focused.current) {
+        showMobileToast({
+          kind: 'success',
+          title: 'Availability refreshed',
+          message: 'Current product prices and stock have been loaded.',
+        });
+      }
+    } catch {
+      if (focused.current) {
+        reportError(
+          'Unable to refresh product information. Try again.',
+          'Refresh unsuccessful',
+        );
+      }
+    }
+  }
 
   /* ===================================================
      PRODUCT AND ACCOUNT NAVIGATION
@@ -359,7 +640,6 @@ function ShoppingBagContent({
   function openShop() {
     router.navigate({
       pathname: SHOP_PATH,
-
       params: {
         category: '',
         product: '',
@@ -371,7 +651,6 @@ function ShoppingBagContent({
   function openProduct(product: Product) {
     router.push({
       pathname: '/shop/[product]',
-
       params: {
         product: product.id,
         name: product.name,
@@ -389,6 +668,9 @@ function ShoppingBagContent({
 
   /* ===================================================
      EXPLICIT SEPARATE ORDER REQUEST
+
+     Editing the bag does not silently create a second
+     enquiry after an order reference has been saved.
   =================================================== */
 
   function startNewRequest() {
@@ -403,8 +685,96 @@ function ShoppingBagContent({
     attempt.current = null;
 
     setLastEnquiry(null);
+    setCanResend(false);
     setNotice('');
-    setError('');
+    clearError();
+
+    showMobileToast({
+      kind: 'info',
+      title: 'New order request',
+      message:
+        'Review your selections before creating a separate request.',
+    });
+  }
+
+  /* ===================================================
+     REOPEN AN EXISTING SAVED ORDER
+
+     Do not create a new enquiry or allocate another
+     request key when WhatsApp is opened again.
+
+     This sends the previously recorded order link,
+     not a newly priced or approved order.
+  =================================================== */
+
+  async function reopenSavedRequest() {
+    if (
+      request.current ||
+      busy ||
+      !lastEnquiry ||
+      !canResend ||
+      lastEnquiry.status === 'cancelled' ||
+      lastEnquiry.status === 'confirmed'
+    ) {
+      return;
+    }
+
+    clearError();
+
+    const controller = new AbortController();
+
+    request.current = controller;
+    setBusy(true);
+
+    const timer = setTimeout(
+      () => controller.abort(),
+      30_000,
+    );
+
+    try {
+      await assertOrderIdentity(viewer);
+
+      const number = await getOrderingNumber(
+        controller.signal,
+      );
+
+      await assertOrderIdentity(viewer);
+
+      if (
+        controller.signal.aborted ||
+        !focused.current
+      ) {
+        return;
+      }
+
+      const message = buildOrderRequestMessage(
+        lastEnquiry.reference,
+        resolveOrderSiteOrigin(),
+      );
+
+      await openWhatsApp(number, message);
+
+      if (focused.current && !controller.signal.aborted) {
+        reportSuccess(
+          `Request ${lastEnquiry.reference} is already saved. Send its prepared link on WhatsApp.`,
+          'Existing order ready',
+        );
+      }
+    } catch {
+      if (focused.current) {
+        reportError(
+          'Your order is still saved. Try opening its WhatsApp link again.',
+          'WhatsApp could not open',
+        );
+      }
+    } finally {
+      clearTimeout(timer);
+
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
   }
 
   /* ===================================================
@@ -412,19 +782,32 @@ function ShoppingBagContent({
   =================================================== */
 
   async function orderOnWhatsApp() {
-    if (
-      request.current ||
-      !checkoutReady
-    ) {
+    if (request.current || busy) {
       return;
     }
 
-    setError('');
+    clearError();
     setNotice('');
 
-    const customerName =
-      normalizeDisplayName(name);
+    if (lastEnquiry) {
+      reportError(
+        'Use the saved order link or explicitly start a separate request.',
+        'Order already recorded',
+      );
 
+      return;
+    }
+
+    if (!checkoutReady) {
+      reportError(
+        'Review product availability and quantities before continuing.',
+        'Review your shopping bag',
+      );
+
+      return;
+    }
+
+    const customerName = normalizeDisplayName(name);
     const customerPhone = clean(phone);
     const customerEmail = clean(email);
     const deliveryNote = clean(delivery);
@@ -435,15 +818,20 @@ function ShoppingBagContent({
       customerName.length < 2 ||
       customerName.length > 80
     ) {
-      setError('Enter your full name.');
+      reportError(
+        'Enter your full name.',
+        'Contact details required',
+      );
+
       return;
     }
 
-    if (
-      !customerPhone ||
-      !validDeliveryPhone(customerPhone)
-    ) {
-      setError('Enter a valid phone number.');
+    if (!customerPhone || !validDeliveryPhone(customerPhone)) {
+      reportError(
+        'Enter a valid phone number.',
+        'Invalid phone number',
+      );
+
       return;
     }
 
@@ -451,26 +839,27 @@ function ShoppingBagContent({
       customerEmail &&
       (
         customerEmail.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/
-          .test(customerEmail)
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)
       )
     ) {
-      setError('Enter a valid email address.');
-      return;
-    }
-
-    if (
-      deliveryNote.length > MAX_DELIVERY_LENGTH
-    ) {
-      setError(
-        `Delivery information must not exceed ${MAX_DELIVERY_LENGTH} characters.`,
+      reportError(
+        'Enter a valid email address.',
+        'Invalid email address',
       );
 
       return;
     }
 
-    const controller =
-      new AbortController();
+    if (deliveryNote.length > MAX_DELIVERY_LENGTH) {
+      reportError(
+        `Delivery information must not exceed ${MAX_DELIVERY_LENGTH} characters.`,
+        'Delivery details too long',
+      );
+
+      return;
+    }
+
+    const controller = new AbortController();
 
     request.current = controller;
 
@@ -479,8 +868,7 @@ function ShoppingBagContent({
       90_000,
     );
 
-    const originalBag =
-      JSON.stringify(bag);
+    const originalBag = JSON.stringify(bag);
 
     function canContinue() {
       return (
@@ -491,9 +879,7 @@ function ShoppingBagContent({
 
     function ensureUnchangedBag() {
       if (
-        JSON.stringify(
-          useShop.getState().bag,
-        ) !== originalBag
+        JSON.stringify(useShop.getState().bag) !== originalBag
       ) {
         throw new Error(
           'Your shopping bag has changed. Review your order again.',
@@ -504,24 +890,22 @@ function ShoppingBagContent({
     setBusy(true);
 
     try {
-      const orderSiteOrigin = resolveOrderSiteOrigin(process.env.EXPO_PUBLIC_SITE_URL);
-      /* ===============================================
-         VERIFY ACTIVE CUSTOMER SESSION
-      =============================================== */
+      const orderSiteOrigin = resolveOrderSiteOrigin();
+
+      /* VERIFY ACTIVE CUSTOMER SESSION */
 
       await assertOrderIdentity(viewer);
 
       if (!canContinue()) return;
 
-      /* ===============================================
-         REFRESH LIVE CATALOGUE PRODUCTS
-      =============================================== */
+      ensureUnchangedBag();
+
+      /* REFRESH LIVE CATALOGUE PRODUCTS */
 
       const unique = Array.from(
         new Map(
           bag.map(line => [
             line.productId,
-
             {
               productId: line.productId,
               name: line.name,
@@ -530,8 +914,7 @@ function ShoppingBagContent({
         ).values(),
       );
 
-      const latest =
-        new Map<string, Product | null>();
+      const latest = new Map<string, Product | null>();
 
       for (
         let offset = 0;
@@ -539,7 +922,7 @@ function ShoppingBagContent({
         offset += 5
       ) {
         if (!canContinue()) {
-          throw new Error('Request cancelled.');
+          return;
         }
 
         const results = await Promise.all(
@@ -548,13 +931,14 @@ function ShoppingBagContent({
             .map(async reference => ({
               reference,
 
-              product:
-                await findPublicProduct(
-                  reference,
-                  controller.signal,
-                ),
+              product: await findPublicProduct(
+                reference,
+                controller.signal,
+              ),
             })),
         );
+
+        if (!canContinue()) return;
 
         for (const result of results) {
           latest.set(
@@ -568,34 +952,25 @@ function ShoppingBagContent({
               result.reference.productId,
               result.reference.name,
             ],
-
             result.product,
           );
         }
       }
 
-      /* ===============================================
-         VERIFY VARIANTS, QUANTITIES AND PRICES
-      =============================================== */
+      /* VERIFY STOCK, VARIANTS, QUANTITIES AND PRICES */
 
       let verifiedTotal = 0;
       let priceChanged = false;
 
-      const verifiedLines:
-        VerifiedLine[] = [];
-
-      const selectedVariants =
-        new Set<string>();
+      const verifiedLines: VerifiedLine[] = [];
+      const selectedVariants = new Set<string>();
 
       for (const row of rows) {
-        const product =
-          latest.get(row.line.productId);
+        const product = latest.get(row.line.productId);
 
-        const variant =
-          product?.variants.find(
-            item =>
-              item.id === row.line.variantId,
-          );
+        const variant = product?.variants.find(
+          item => item.id === row.line.variantId,
+        );
 
         if (
           !product ||
@@ -603,7 +978,7 @@ function ShoppingBagContent({
           variant.currency !== 'NGN' ||
           !Number.isSafeInteger(variant.priceMinor) ||
           variant.priceMinor < 0 ||
-          !Number.isInteger(row.line.quantity) ||
+          !Number.isSafeInteger(row.line.quantity) ||
           row.line.quantity < 1 ||
           row.line.quantity > MAX_QUANTITY
         ) {
@@ -612,9 +987,32 @@ function ShoppingBagContent({
           );
         }
 
-        if (
-          selectedVariants.has(variant.id)
-        ) {
+        const stock = getStockQuantity(variant);
+
+        const maximum = maximumOrderQuantity(
+          variant,
+          MAX_QUANTITY,
+        );
+
+        if (stock === null) {
+          throw new Error(
+            `Unable to confirm stock for ${row.line.name}. Refresh your bag.`,
+          );
+        }
+
+        if (stock === 0) {
+          throw new Error(
+            `${row.line.name} is now out of stock. Remove it before continuing.`,
+          );
+        }
+
+        if (row.line.quantity > maximum) {
+          throw new Error(
+            `Only ${maximum} bottle(s) of ${row.line.name} can currently be ordered. Reduce the selected quantity.`,
+          );
+        }
+
+        if (selectedVariants.has(variant.id)) {
           throw new Error(
             'Your bag contains a repeated product variant.',
           );
@@ -622,21 +1020,13 @@ function ShoppingBagContent({
 
         selectedVariants.add(variant.id);
 
-        if (
-          variant.priceMinor !==
-            row.variant?.priceMinor
-        ) {
+        if (variant.priceMinor !== row.variant?.priceMinor) {
           priceChanged = true;
         }
 
-        const amount =
-          variant.priceMinor *
-          row.line.quantity;
+        const amount = variant.priceMinor * row.line.quantity;
 
-        if (
-          !Number.isSafeInteger(amount) ||
-          amount < 0
-        ) {
+        if (!Number.isSafeInteger(amount) || amount < 0) {
           throw new Error(
             'Unable to calculate the order total.',
           );
@@ -646,7 +1036,7 @@ function ShoppingBagContent({
 
         if (
           !Number.isSafeInteger(verifiedTotal) ||
-          verifiedTotal > 9_000_000_000_000_000
+          verifiedTotal > MAX_TOTAL_MINOR
         ) {
           throw new Error(
             'Unable to verify your order total.',
@@ -660,10 +1050,7 @@ function ShoppingBagContent({
         });
       }
 
-      if (
-        priceChanged ||
-        verifiedTotal !== subtotal
-      ) {
+      if (priceChanged || verifiedTotal !== subtotal) {
         throw new Error(
           'One or more prices have changed. Review the updated amount and try again.',
         );
@@ -671,14 +1058,11 @@ function ShoppingBagContent({
 
       ensureUnchangedBag();
 
-      /* ===============================================
-         RETRIEVE OWNER-CONFIGURED WHATSAPP CONTACT
-      =============================================== */
+      /* RETRIEVE OWNER-CONFIGURED WHATSAPP CONTACT */
 
-      const number =
-        await getOrderingNumber(
-          controller.signal,
-        );
+      const number = await getOrderingNumber(
+        controller.signal,
+      );
 
       if (!canContinue()) return;
 
@@ -686,9 +1070,7 @@ function ShoppingBagContent({
 
       ensureUnchangedBag();
 
-      /* ===============================================
-         PREVENT DUPLICATE REQUESTS DURING RETRIES
-      =============================================== */
+      /* RETAIN THE SAME REQUEST KEY DURING RETRIES */
 
       const selectedItems = verifiedLines
         .map(line => ({
@@ -699,28 +1081,16 @@ function ShoppingBagContent({
           a.variantId.localeCompare(b.variantId),
         );
 
-      const fingerprint =
-        JSON.stringify({
-          viewer: viewer ?? 'guest',
-          name: customerName,
-          phone: customerPhone,
-          email: customerEmail,
-          delivery: deliveryNote,
-          items: selectedItems,
-        });
+      const fingerprint = JSON.stringify({
+        viewer: viewer ?? 'guest',
+        name: customerName,
+        phone: customerPhone,
+        email: customerEmail,
+        delivery: deliveryNote,
+        items: selectedItems,
+      });
 
-      if (
-        lastEnquiry &&
-        attempt.current?.fingerprint !== fingerprint
-      ) {
-        throw new Error(
-          'Your selection or delivery details have changed. Start a separate request before submitting the updated information.',
-        );
-      }
-
-      if (
-        attempt.current?.fingerprint !== fingerprint
-      ) {
+      if (attempt.current?.fingerprint !== fingerprint) {
         attempt.current = {
           fingerprint,
           key: randomUUID(),
@@ -729,29 +1099,31 @@ function ShoppingBagContent({
 
       if (!canContinue()) return;
 
-      /* ===============================================
-         SAVE SERVER-VERIFIED ORDER ENQUIRY
-      =============================================== */
+      /*
+       * The database independently validates stock
+       * and calculates the accepted order prices.
+       */
 
-      const enquiry =
-        await createOrderEnquiry(
-          viewer,
+      const enquiry = await createOrderEnquiry(
+        viewer,
+        {
+          requestKey: attempt.current.key,
+          name: customerName,
+          phone: customerPhone,
+          email: customerEmail,
+          delivery: deliveryNote,
+          items: selectedItems,
+        },
+        controller.signal,
+      );
 
-          {
-            requestKey: attempt.current.key,
-            name: customerName,
-            phone: customerPhone,
-            email: customerEmail,
-            delivery: deliveryNote,
-            items: selectedItems,
-          },
-
-          controller.signal,
-        );
-
-      if (!canContinue()) return;
+      /*
+       * Keep a successful response even if the user
+       * navigated away while the request was finishing.
+       */
 
       setLastEnquiry(enquiry);
+      setCanResend(false);
 
       setNotice(
         `Request ${enquiry.reference} has been recorded.`,
@@ -762,10 +1134,6 @@ function ShoppingBagContent({
           queryKey: orderHistoryKey(viewer),
         });
       }
-
-      /* ===============================================
-         CHECK DATABASE-RETURNED PRICES
-      =============================================== */
 
       if (
         enquiry.status === 'cancelled' ||
@@ -778,6 +1146,7 @@ function ShoppingBagContent({
         return;
       }
 
+      /* VERIFY DATABASE-RETURNED ITEMS AND PRICES */
 
       const verifiedByVariant = new Map(
         verifiedLines.map(line => [
@@ -786,12 +1155,20 @@ function ShoppingBagContent({
         ]),
       );
 
+      const returnedVariants = new Set<string>();
+
       const pricesMatch =
         enquiry.items.length === verifiedLines.length &&
-
         enquiry.items.every(item => {
-          const expected =
-            verifiedByVariant.get(item.variantId);
+          if (returnedVariants.has(item.variantId)) {
+            return false;
+          }
+
+          returnedVariants.add(item.variantId);
+
+          const expected = verifiedByVariant.get(
+            item.variantId,
+          );
 
           return (
             expected !== undefined &&
@@ -800,15 +1177,15 @@ function ShoppingBagContent({
           );
         });
 
-      if (
-        !pricesMatch ||
-        enquiry.totalMinor !== verifiedTotal
-      ) {
+      if (!pricesMatch || enquiry.totalMinor !== verifiedTotal) {
         throw new Error(
-          `Request ${enquiry.reference} was recorded, but its prices differ from your bag. WhatsApp has not been opened. Refresh your bag and contact the store about this reference before submitting another request.`,
+          `Request ${enquiry.reference} was recorded, but its prices differ from your bag. WhatsApp has not been opened. Contact the store about this reference before submitting another request.`,
         );
       }
 
+      setCanResend(true);
+
+      if (!canContinue()) return;
 
       ensureUnchangedBag();
 
@@ -816,39 +1193,51 @@ function ShoppingBagContent({
 
       if (!canContinue()) return;
 
-      /* ===============================================
-         PREPARE WHATSAPP ORDER MESSAGE
-      =============================================== */
+      /* PREPARE THE SAVED ORDER LINK */
 
-      const orderMessage = buildOrderRequestMessage(enquiry.reference, orderSiteOrigin);
+      const orderMessage = buildOrderRequestMessage(
+        enquiry.reference,
+        orderSiteOrigin,
+      );
 
       ensureUnchangedBag();
 
-      await openWhatsApp(
-        number,
-        orderMessage,
-      );
+      await openWhatsApp(number, orderMessage);
 
-      if (!controller.signal.aborted) {
-        setNotice(
+      if (!controller.signal.aborted && focused.current) {
+        reportSuccess(
           `Order ${enquiry.reference} is saved. Send the prepared link on WhatsApp and wait for Golden Rose to confirm availability and the amount payable.`,
+          'Order request recorded',
         );
       }
 
       /*
-       * Keep the customer's bag and request reference.
+       * Preserve the bag and reference.
+       *
        * Opening WhatsApp is not proof of message
-       * transmission, payment or order completion.
+       * transmission, payment or fulfilment.
        */
+
     } catch (issue) {
       if (focused.current) {
-        setError(
+        const message =
           controller.signal.aborted
             ? 'The request was cancelled or timed out. Retry the same request before creating another one.'
             : issue instanceof Error
               ? issue.message
-              : 'Unable to prepare your order.',
-        );
+              : 'Unable to prepare your order.';
+
+        reportError(message);
+
+        /*
+         * Stock may have changed between the
+         * catalogue check and database submission.
+         * Refresh displayed prices and quantities.
+         */
+
+        if (!controller.signal.aborted) {
+          void refreshSavedRef.current();
+        }
       }
     } finally {
       clearTimeout(timeout);
@@ -864,32 +1253,26 @@ function ShoppingBagContent({
      SHOPPING BAG INTERFACE
   =================================================== */
 
-  const addresses =
-    deliveryProfile.data?.addresses ?? [];
+  const addresses = deliveryProfile.data?.addresses ?? [];
+
+  const totalQuantity = bag.reduce(
+    (sum, line) => sum + line.quantity,
+    0,
+  );
 
   return (
     <Screen
       title="Shopping bag"
-
-      subtitle={
-        `${bag.reduce(
-          (sum, line) =>
-            sum + line.quantity,
-          0,
-        )} items selected`
-      }
-
+      subtitle={`${totalQuantity} ${
+        totalQuantity === 1 ? 'item' : 'items'
+      } selected`}
       refreshing={
         saved.refreshing ||
-        (
-          !!viewer &&
-          deliveryProfile.isRefetching
-        )
+        (!!viewer && deliveryProfile.isRefetching)
       }
-
       onRefresh={() => {
         if (!busy) {
-          void saved.refresh();
+          void refreshAvailability();
 
           if (viewer) {
             void refreshDelivery();
@@ -897,6 +1280,7 @@ function ShoppingBagContent({
         }
       }}
     >
+
       {/* SAVED ORDER REQUEST */}
 
       {lastEnquiry ? (
@@ -923,10 +1307,28 @@ function ShoppingBagContent({
           </Text>
 
           <Text style={ui.small}>
-            {lastEnquiry.status === 'confirmed' ? 'Reviewed product subtotal:' : 'Estimated product total:'}
+            {lastEnquiry.status === 'confirmed'
+              ? 'Reviewed product subtotal:'
+              : 'Estimated product total:'}
             {' '}
             {formatPrice(lastEnquiry.totalMinor)}
           </Text>
+
+          {canResend &&
+            lastEnquiry.status !== 'confirmed' &&
+            lastEnquiry.status !== 'cancelled' ? (
+              <Button
+                whatsapp
+                disabled={busy}
+                onPress={() => {
+                  void reopenSavedRequest();
+                }}
+              >
+                {busy
+                  ? 'Opening WhatsApp...'
+                  : 'Open saved order on WhatsApp'}
+              </Button>
+            ) : null}
 
           {viewer ? (
             <Button
@@ -938,9 +1340,8 @@ function ShoppingBagContent({
             </Button>
           ) : (
             <Text style={ui.small}>
-              Keep your reference number.
-              Guest enquiries are not automatically
-              linked to an account.
+              Keep your reference number. Guest enquiries
+              are not automatically linked to an account.
             </Text>
           )}
 
@@ -951,6 +1352,11 @@ function ShoppingBagContent({
           >
             Start a separate request
           </Button>
+
+          <Text style={ui.small}>
+            A separate request creates a new order.
+            The existing request remains recorded.
+          </Text>
         </View>
       ) : null}
 
@@ -963,7 +1369,7 @@ function ShoppingBagContent({
         </Text>
       ) : null}
 
-      {/* BAG CONTENT */}
+      {/* SHOPPING BAG CONTENT */}
 
       {!bag.length ? (
         <EmptyState
@@ -987,23 +1393,34 @@ function ShoppingBagContent({
                 secondary
                 disabled={busy}
                 onPress={() => {
-                  void saved.refresh();
+                  void refreshAvailability();
                 }}
               >
-                Refresh prices
+                Refresh prices and availability
               </Button>
             </View>
           ) : null}
 
           {/* PRODUCT LINES */}
 
-          {rows.map(
-            ({
-              line,
-              product,
-              variant,
-              amount,
-            }) => (
+          {rows.map(({
+            line,
+            product,
+            variant,
+            stock,
+            maximum,
+            amount,
+            issue,
+          }) => {
+            const increaseDisabled =
+              busy ||
+              !customer.ready ||
+              checkingStock ||
+              saved.error ||
+              !variant ||
+              line.quantity >= maximum;
+
+            return (
               <View
                 key={line.variantId}
                 style={ui.panel}
@@ -1013,17 +1430,11 @@ function ShoppingBagContent({
                     <Pressable
                       disabled={busy}
                       accessibilityRole="button"
-                      accessibilityLabel={
-                        `View ${product.name}`
-                      }
-                      onPress={() =>
-                        openProduct(product)
-                      }
+                      accessibilityLabel={`View ${product.name}`}
+                      onPress={() => openProduct(product)}
                       style={styles.thumbnail}
                     >
-                      <ProductPhoto
-                        product={product}
-                      />
+                      <ProductPhoto product={product} />
                     </Pressable>
                   ) : null}
 
@@ -1046,6 +1457,22 @@ function ShoppingBagContent({
                             variant.currency,
                           )}
                         </Text>
+
+                        <Text
+                          style={[
+                            styles.stockText,
+                            {
+                              color:
+                                stock === null || stock === 0
+                                  ? palette.danger
+                                  : palette.success,
+                            },
+                          ]}
+                        >
+                          {checkingStock
+                            ? 'Checking availability...'
+                            : stockStatusLabel(variant)}
+                        </Text>
                       </>
                     ) : (
                       <Text style={ui.error}>
@@ -1055,14 +1482,12 @@ function ShoppingBagContent({
                   </View>
 
                   <Pressable
-                    disabled={busy}
+                    disabled={busy || !customer.ready}
                     accessibilityRole="button"
-                    accessibilityLabel={
-                      `Remove ${line.name}`
-                    }
-                    onPress={() =>
-                      remove(line.variantId)
-                    }
+                    accessibilityLabel={`Remove ${line.name}`}
+                    onPress={() => {
+                      removeProduct(line.variantId);
+                    }}
                     style={styles.iconButton}
                   >
                     <Trash2
@@ -1072,19 +1497,22 @@ function ShoppingBagContent({
                   </Pressable>
                 </View>
 
+                {/* INSTANT QUANTITY CONTROLS */}
+
                 <View style={styles.lineFooter}>
                   <View style={styles.quantity}>
                     <Pressable
-                      disabled={busy}
+                      disabled={busy || !customer.ready}
                       accessibilityRole="button"
-                      accessibilityLabel="Decrease quantity"
+                      accessibilityLabel={`Decrease quantity of ${line.name}`}
                       style={styles.iconButton}
-                      onPress={() =>
-                        setQuantity(
+                      onPress={() => {
+                        updateQuantity(
                           line.variantId,
-                          line.quantity - 1,
-                        )
-                      }
+                          variant,
+                          -1,
+                        );
+                      }}
                     >
                       <Minus
                         size={18}
@@ -1092,24 +1520,34 @@ function ShoppingBagContent({
                       />
                     </Pressable>
 
-                    <Text style={styles.count}>
+                    <Text
+                      style={styles.count}
+                      accessibilityLabel={
+                        `Selected quantity ${line.quantity}`
+                      }
+                    >
                       {line.quantity}
                     </Text>
 
                     <Pressable
-                      disabled={
-                        busy ||
-                        line.quantity >= MAX_QUANTITY
-                      }
+                      disabled={increaseDisabled}
                       accessibilityRole="button"
-                      accessibilityLabel="Increase quantity"
-                      style={styles.iconButton}
-                      onPress={() =>
-                        setQuantity(
+                      accessibilityLabel={`Increase quantity of ${line.name}`}
+                      accessibilityState={{
+                        disabled: increaseDisabled,
+                      }}
+                      style={[
+                        styles.iconButton,
+                        increaseDisabled &&
+                          styles.disabledControl,
+                      ]}
+                      onPress={() => {
+                        updateQuantity(
                           line.variantId,
-                          line.quantity + 1,
-                        )
-                      }
+                          variant,
+                          1,
+                        );
+                      }}
                     >
                       <Plus
                         size={18}
@@ -1124,9 +1562,42 @@ function ShoppingBagContent({
                       : formatPrice(amount)}
                   </Text>
                 </View>
+
+                {/* STOCK VALIDATION AND CORRECTION */}
+
+                {issue ? (
+                  <View style={styles.stockWarning}>
+                    <Text
+                      style={ui.error}
+                      accessibilityLiveRegion="polite"
+                    >
+                      {issue}
+                    </Text>
+
+                    {maximum > 0 &&
+                      line.quantity > maximum ? (
+                        <Button
+                          secondary
+                          disabled={
+                            busy ||
+                            checkingStock ||
+                            saved.error
+                          }
+                          onPress={() => {
+                            reduceToAvailable(
+                              line.variantId,
+                              variant,
+                            );
+                          }}
+                        >
+                          {`Reduce to ${maximum}`}
+                        </Button>
+                      ) : null}
+                  </View>
+                ) : null}
               </View>
-            ),
-          )}
+            );
+          })}
 
           {/* ORDER SUMMARY */}
 
@@ -1134,6 +1605,16 @@ function ShoppingBagContent({
             <Text style={ui.sectionTitle}>
               Order summary
             </Text>
+
+            <View style={styles.lineFooter}>
+              <Text style={ui.muted}>
+                Selected products
+              </Text>
+
+              <Text style={ui.price}>
+                {totalQuantity}
+              </Text>
+            </View>
 
             <View style={styles.lineFooter}>
               <Text style={ui.muted}>
@@ -1147,10 +1628,29 @@ function ShoppingBagContent({
               </Text>
             </View>
 
+            {unavailable ? (
+              <Text style={ui.error}>
+                Correct unavailable product quantities
+                before submitting your order.
+              </Text>
+            ) : null}
+
             <Text style={ui.muted}>
               Delivery charges and final availability
               will be confirmed by the store.
             </Text>
+
+            <Button
+              secondary
+              disabled={busy || checkingStock}
+              onPress={() => {
+                void refreshAvailability();
+              }}
+            >
+              {checkingStock
+                ? 'Checking availability...'
+                : 'Refresh stock and prices'}
+            </Button>
           </View>
 
           {/* CUSTOMER CONTACT DETAILS */}
@@ -1169,16 +1669,15 @@ function ShoppingBagContent({
 
             {viewer ? (
               <Text style={ui.muted}>
-                Your available account information
-                is filled in automatically.
-                Confirm your contact details before ordering.
+                Your available account information is
+                filled in automatically. Confirm your
+                contact details before ordering.
               </Text>
             ) : (
               <>
                 <Text style={ui.muted}>
-                  Order as a guest or sign in
-                  to use your saved information
-                  and keep your order history.
+                  Order as a guest or sign in to use
+                  saved information and keep your order history.
                 </Text>
 
                 <Button
@@ -1187,7 +1686,6 @@ function ShoppingBagContent({
                   onPress={() =>
                     router.navigate({
                       pathname: '/auth',
-
                       params: {
                         returnTo: '/bag',
                       },
@@ -1199,8 +1697,7 @@ function ShoppingBagContent({
               </>
             )}
 
-            {viewer &&
-            deliveryProfile.isError ? (
+            {viewer && deliveryProfile.isError ? (
               <Text style={ui.small}>
                 Saved delivery details are unavailable.
                 You can still enter your information manually.
@@ -1217,6 +1714,7 @@ function ShoppingBagContent({
               onChangeText={value => {
                 touched.current.name = true;
                 setName(value);
+                clearError();
               }}
               editable={!busy}
               autoComplete="name"
@@ -1237,6 +1735,7 @@ function ShoppingBagContent({
               onChangeText={value => {
                 touched.current.phone = true;
                 setPhone(value);
+                clearError();
               }}
               editable={!busy}
               keyboardType="phone-pad"
@@ -1248,15 +1747,15 @@ function ShoppingBagContent({
             />
 
             {deliveryProfile.data?.phone &&
-            phone !== deliveryProfile.data.phone ? (
-              <Button
-                secondary
-                disabled={busy}
-                onPress={useSavedPhone}
-              >
-                Use saved phone number
-              </Button>
-            ) : null}
+              phone !== deliveryProfile.data.phone ? (
+                <Button
+                  secondary
+                  disabled={busy}
+                  onPress={useSavedPhone}
+                >
+                  Use saved phone number
+                </Button>
+              ) : null}
 
             <Text style={styles.label}>
               Email (optional)
@@ -1268,6 +1767,7 @@ function ShoppingBagContent({
               onChangeText={value => {
                 touched.current.email = true;
                 setEmail(value);
+                clearError();
               }}
               editable={!busy}
               autoCapitalize="none"
@@ -1313,7 +1813,7 @@ function ShoppingBagContent({
 
                       const preferred =
                         deliveryProfile.data?.defaultAddressId ===
-                          address.id;
+                        address.id;
 
                       return (
                         <Pressable
@@ -1325,12 +1825,9 @@ function ShoppingBagContent({
                             disabled: busy,
                           }}
                           disabled={busy}
-                          onPress={() =>
-                            selectAddress(address)
-                          }
+                          onPress={() => selectAddress(address)}
                           style={[
                             styles.addressCard,
-
                             selected && {
                               borderColor: palette.goldDark,
                               backgroundColor: palette.cream,
@@ -1391,7 +1888,6 @@ function ShoppingBagContent({
             <TextInput
               style={[
                 ui.input,
-
                 { minHeight: 100 },
               ]}
               value={delivery}
@@ -1412,10 +1908,9 @@ function ShoppingBagContent({
             </Text>
 
             <Text style={ui.small}>
-              You can use a saved address or enter
-              different instructions for this request.
-              Editing the checkout field does not
-              change your saved address.
+              Use a saved address or enter different
+              instructions for this request. Editing this
+              field does not change your saved address.
             </Text>
           </View>
 
@@ -1433,13 +1928,18 @@ function ShoppingBagContent({
               </Text>
 
               <Text style={ui.small}>
-                Your request is saved before WhatsApp opens. Send the order link, wait for Golden Rose to confirm available products and the final invoice, then transfer the confirmed amount to the store's bank account.
+                Your request is saved before WhatsApp
+                opens. Send the order link and wait for
+                Golden Rose to confirm the available
+                products and final invoice before making
+                a bank transfer.
               </Text>
             </View>
           </View>
 
           {error ? (
             <Text
+              accessibilityRole="alert"
               accessibilityLiveRegion="polite"
               style={ui.error}
             >
@@ -1449,38 +1949,50 @@ function ShoppingBagContent({
 
           {/* WHATSAPP CHECKOUT */}
 
-          <Pressable
-            disabled={busy || !checkoutReady}
-            accessibilityRole="button"
-            accessibilityState={{
-              disabled: busy || !checkoutReady,
-            }}
-            onPress={() => {
-              void orderOnWhatsApp();
-            }}
-            style={({ pressed }) => [
-              styles.whatsappButton,
+          {!lastEnquiry ? (
+            <Pressable
+              disabled={busy || !checkoutReady}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: busy || !checkoutReady,
+                busy,
+              }}
+              onPress={() => {
+                void orderOnWhatsApp();
+              }}
+              style={({ pressed }) => [
+                styles.whatsappButton,
+                (
+                  busy ||
+                  !checkoutReady ||
+                  pressed
+                ) && { opacity: 0.55 },
+              ]}
+            >
+              <WhatsAppIcon size={23} />
 
-              (
-                busy ||
-                !checkoutReady ||
-                pressed
-              ) && { opacity: 0.55 },
-            ]}
-          >
-            <WhatsAppIcon size={23} />
-
-            <Text style={styles.whatsappText}>
-              {busy
-                ? 'Verifying your order...'
-                : lastEnquiry
-                  ? 'Continue on WhatsApp'
-                  : 'Order on WhatsApp'}
+              <Text style={styles.whatsappText}>
+                {busy
+                  ? 'Verifying your order...'
+                  : checkingStock
+                    ? 'Checking availability...'
+                    : 'Order on WhatsApp'}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={ui.muted}>
+              Your previous request is already saved.
+              Use its WhatsApp link above or start a
+              separate request.
             </Text>
-          </Pressable>
+          )}
 
           <Text style={ui.small}>
-            Your full order is saved securely. Only the reference and order link are included in WhatsApp. No online payment is collected. Wait for the final invoice and bank-transfer instructions.
+            Your full order is saved securely. WhatsApp
+            contains the order reference and management
+            link. No online payment is collected. Wait
+            for the final invoice and bank-transfer
+            instructions.
           </Text>
 
           <Button
@@ -1497,11 +2009,11 @@ function ShoppingBagContent({
 }
 
 /* =====================================================
-   BAG ENTRY — ACCOUNT ISOLATION
+   ACCOUNT ISOLATION
 
-   Remount checkout when the customer identity changes.
-   This clears previous contact information, unsaved
-   addresses and pending request state.
+   Remount checkout when the authenticated identity
+   changes. This clears previous contact information,
+   delivery selections and in-memory request state.
 ===================================================== */
 
 export default function BagScreen() {
@@ -1555,11 +2067,29 @@ const baseStyles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  disabledControl: {
+    opacity: 0.4,
+  },
+
   count: {
     minWidth: 28,
     textAlign: 'center',
     color: colors.text,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+
+  stockText: {
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
+
+  stockWarning: {
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 12,
   },
 
   total: {
