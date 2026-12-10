@@ -1,0 +1,694 @@
+
+/* =====================================================
+   GOLDEN ROSE PERFUME
+   WHOLESALE DOCUMENT DESIGN
+===================================================== */
+
+.gr-wholesale-print {
+  --document-ink: #292522;
+  --document-muted: #66615b;
+  --document-brand: #512238;
+  --document-border: #99938c;
+  --document-soft: #f5f1e9;
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 210mm;
+  min-width: 0;
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 40px);
+
+  border: 1px solid #d7d1c9;
+  border-radius: 8px;
+
+  background: #fff;
+  color: var(--document-ink);
+
+  font-family:
+    Arial,
+    Helvetica,
+    sans-serif;
+
+  font-size: 12px;
+  line-height: 1.55;
+
+  box-shadow:
+    0 12px 36px
+    rgba(31, 20, 27, .06);
+}
+
+.gr-wholesale-print *,
+.gr-wholesale-print *::before,
+.gr-wholesale-print *::after {
+  box-sizing: border-box;
+}
+
+.gr-wholesale-print p {
+  margin: 0;
+}
+
+
+/* =====================================================
+   DOCUMENT HEADER
+===================================================== */
+
+.gr-wholesale-print__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+
+  padding-bottom: 18px;
+
+  border-bottom:
+    2px solid
+    var(--document-brand);
+}
+
+.gr-wholesale-print__brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.gr-wholesale-print__logo {
+  display: block;
+
+  width: 62px;
+  height: 69px;
+
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.gr-wholesale-print__brand h2 {
+  margin: 0;
+
+  color: var(--document-brand);
+
+  font-family:
+    Georgia,
+    'Times New Roman',
+    serif;
+
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: .035em;
+  line-height: 1.3;
+}
+
+.gr-wholesale-print__brand p {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--document-muted);
+}
+
+.gr-wholesale-print__website {
+  overflow-wrap: anywhere;
+  font-size: 10px !important;
+}
+
+.gr-wholesale-print__heading {
+  max-width: 260px;
+  text-align: right;
+}
+
+.gr-wholesale-print__heading h1 {
+  margin: 0;
+
+  color: var(--document-brand);
+
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.gr-wholesale-print__heading p {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--document-muted);
+}
+
+
+/* =====================================================
+   DOCUMENT STATUS NOTICE
+===================================================== */
+
+.gr-wholesale-print__notice {
+  margin-top: 14px;
+  padding: 8px 10px;
+
+  border:
+    1px solid
+    var(--document-border);
+
+  background:
+    var(--document-soft);
+
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+
+
+/* =====================================================
+   BLANK CUSTOMER INFORMATION FIELDS
+===================================================== */
+
+.gr-wholesale-print__fields {
+  display: grid;
+
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+
+  gap: 14px 22px;
+  margin: 20px 0;
+}
+
+.gr-wholesale-print__fields > div {
+  min-width: 0;
+}
+
+.gr-wholesale-print__fields span {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--document-muted);
+}
+
+.gr-wholesale-print__fields > div > div {
+  min-height: 26px;
+
+  border-bottom:
+    1px solid
+    var(--document-border);
+}
+
+.gr-wholesale-print__wide {
+  grid-column: 1 / -1;
+}
+
+
+/* =====================================================
+   SAVED CUSTOMER AND ORDER INFORMATION
+===================================================== */
+
+.gr-wholesale-print__metadata {
+  display: grid;
+
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+
+  gap: 13px 20px;
+
+  margin: 20px 0;
+  padding: 14px;
+
+  border:
+    1px solid
+    var(--document-border);
+}
+
+.gr-wholesale-print__metadata > div {
+  min-width: 0;
+}
+
+.gr-wholesale-print__metadata span {
+  display: block;
+  margin-bottom: 3px;
+
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--document-muted);
+}
+
+.gr-wholesale-print__metadata strong {
+  display: block;
+  overflow-wrap: anywhere;
+
+  font-size: 11px;
+  font-weight: 600;
+
+  white-space: pre-wrap;
+}
+
+.gr-wholesale-print__reference {
+  font-family:
+    Consolas,
+    monospace;
+
+  font-size: 9px !important;
+}
+
+
+/* =====================================================
+   WHOLESALE PRODUCT TABLE
+===================================================== */
+
+.gr-wholesale-print__table {
+  width: 100%;
+  margin-top: 16px;
+
+  table-layout: fixed;
+  border-collapse: collapse;
+
+  border:
+    1px solid
+    var(--document-border);
+
+  font-size: 11px;
+}
+
+.gr-wholesale-print__table th,
+.gr-wholesale-print__table td {
+  padding: 8px 6px;
+
+  border:
+    1px solid
+    var(--document-border);
+
+  text-align: left;
+  vertical-align: top;
+
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.gr-wholesale-print__table th {
+  background:
+    var(--document-soft);
+
+  color:
+    var(--document-ink);
+
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-transform: uppercase;
+  letter-spacing: .025em;
+}
+
+.gr-wholesale-print__table td strong {
+  display: block;
+  font-weight: 600;
+}
+
+.gr-wholesale-print__table td small {
+  display: block;
+
+  margin-top: 3px;
+
+  font-size: 9px;
+  color: var(--document-muted);
+}
+
+.gr-wholesale-print__table
+.gr-wholesale-print__number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gr-wholesale-print__blank-row td {
+  height: 31px;
+}
+
+.gr-wholesale-print__blank-row td:first-child {
+  text-align: center;
+  color: var(--document-muted);
+}
+
+
+/* =====================================================
+   FINANCIAL AND QUANTITY TOTALS
+===================================================== */
+
+.gr-wholesale-print__totals {
+  display: grid;
+  gap: 0;
+
+  width: min(100%, 345px);
+
+  margin-top: 20px;
+  margin-left: auto;
+
+  border:
+    1px solid
+    var(--document-border);
+}
+
+.gr-wholesale-print__totals > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+
+  padding: 9px 10px;
+
+  border-bottom:
+    1px solid
+    var(--document-border);
+}
+
+.gr-wholesale-print__totals > div:last-child {
+  border-bottom: none;
+}
+
+.gr-wholesale-print__totals > div > :last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gr-wholesale-print__balance {
+  background:
+    var(--document-soft);
+
+  font-size: 12px;
+}
+
+
+/* =====================================================
+   NOTES AND DELIVERY ACKNOWLEDGEMENT
+===================================================== */
+
+.gr-wholesale-print__notes {
+  display: grid;
+  gap: 6px;
+
+  margin-top: 20px;
+
+  font-size: 11px;
+
+  overflow-wrap: anywhere;
+}
+
+.gr-wholesale-print__notes > div {
+  min-height: 20px;
+
+  border-bottom:
+    1px solid
+    var(--document-border);
+}
+
+.gr-wholesale-print__notes > p {
+  white-space: pre-wrap;
+}
+
+
+/* =====================================================
+   SUPPLIER AND CUSTOMER SIGNATURES
+===================================================== */
+
+.gr-wholesale-print__signatures {
+  display: grid;
+
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+
+  gap: 28px;
+  margin-top: 30px;
+}
+
+.gr-wholesale-print__signatures > div {
+  display: grid;
+  gap: 7px;
+
+  min-width: 0;
+
+  font-size: 10px;
+}
+
+.gr-wholesale-print__signatures strong {
+  font-size: 10px;
+}
+
+.gr-wholesale-print__signatures span {
+  font-size: 9px;
+}
+
+.gr-wholesale-print__sign-line {
+  min-height: 32px;
+
+  border-bottom:
+    1px solid
+    var(--document-ink);
+}
+
+
+/* =====================================================
+   DOCUMENT FOOTER
+===================================================== */
+
+.gr-wholesale-print__footer {
+  margin-top: 24px;
+  padding-top: 10px;
+
+  border-top:
+    1px solid
+    var(--document-border);
+
+  color: var(--document-muted);
+
+  font-size: 9px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+
+/* =====================================================
+   RESPONSIVE DOCUMENT PREVIEW
+===================================================== */
+
+@media screen and (max-width: 600px) {
+
+  .gr-wholesale-print {
+    padding: 14px;
+  }
+
+  .gr-wholesale-print__header {
+    gap: 12px;
+  }
+
+  .gr-wholesale-print__brand h2 {
+    font-size: 16px;
+  }
+
+  .gr-wholesale-print__heading {
+    max-width: none;
+    text-align: left;
+  }
+
+  .gr-wholesale-print__heading h1 {
+    font-size: 17px;
+  }
+
+  .gr-wholesale-print__logo {
+    width: 46px;
+    height: 52px;
+  }
+
+  .gr-wholesale-print__table {
+    font-size: 9px;
+  }
+
+  .gr-wholesale-print__table th,
+  .gr-wholesale-print__table td {
+    padding: 6px 3px;
+  }
+
+  .gr-wholesale-print__table th {
+    font-size: 8px;
+  }
+
+  .gr-wholesale-print__signatures {
+    gap: 14px;
+  }
+}
+
+
+/* =====================================================
+   A4 PRINT FORMAT
+
+   Scoped specifically to wholesale documents.
+
+   Does not change the existing POS receipt
+   or Invoice Studio printing formats.
+===================================================== */
+
+@page golden-rose-wholesale {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+
+  html:has(#gr-wholesale-print),
+  body:has(#gr-wholesale-print) {
+    width: auto !important;
+    height: auto !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    overflow: visible !important;
+
+    background: white !important;
+  }
+
+
+  /* HIDE EVERYTHING OUTSIDE THE PAPER DOCUMENT */
+
+  body:has(#gr-wholesale-print)
+  :not(
+    #gr-wholesale-print,
+    #gr-wholesale-print *,
+    :has(#gr-wholesale-print)
+  ) {
+    display: none !important;
+  }
+
+
+  /* REMOVE WORKSPACE LAYOUT CONSTRAINTS */
+
+  body:has(#gr-wholesale-print)
+  :has(#gr-wholesale-print) {
+    display: block !important;
+
+    position: static !important;
+
+    width: auto !important;
+    max-width: none !important;
+
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    overflow: visible !important;
+
+    border: none !important;
+    box-shadow: none !important;
+
+    transform: none !important;
+
+    background: transparent !important;
+  }
+
+
+  /* ACTUAL A4 DOCUMENT */
+
+  #gr-wholesale-print {
+    page: golden-rose-wholesale;
+
+    display: block !important;
+
+    width: 100% !important;
+    max-width: none !important;
+
+    min-height: 0 !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    border: none !important;
+    border-radius: 0 !important;
+
+    background: white !important;
+    color: #181818 !important;
+
+    box-shadow: none !important;
+    overflow: visible !important;
+
+    font-size: 10pt;
+
+    print-color-adjust: economy;
+    -webkit-print-color-adjust: economy;
+  }
+
+
+  /* CLEAN, INK-EFFICIENT PAPER COLORS */
+
+  #gr-wholesale-print
+  .gr-wholesale-print__table th,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__notice,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__balance {
+    background: white !important;
+    color: #181818 !important;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__header {
+    border-bottom-color: #333;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__brand h2,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__heading h1 {
+    color: #222 !important;
+  }
+
+
+  /* MULTI-PAGE TABLES */
+
+  #gr-wholesale-print table {
+    break-inside: auto;
+  }
+
+  #gr-wholesale-print thead {
+    display: table-header-group;
+  }
+
+  #gr-wholesale-print tbody {
+    display: table-row-group;
+  }
+
+  #gr-wholesale-print tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #gr-wholesale-print th,
+
+  #gr-wholesale-print td {
+    border: .6pt solid #777 !important;
+  }
+
+
+  /* KEEP IMPORTANT SECTIONS TOGETHER */
+
+  #gr-wholesale-print
+  .gr-wholesale-print__header,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__metadata,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__fields,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__totals,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__signatures {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__blank-row td {
+    height: 7mm;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__footer {
+    break-inside: avoid;
+  }
+}

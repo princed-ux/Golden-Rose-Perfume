@@ -18,6 +18,7 @@ import {
   PackageCheck,
   ReceiptText,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Truck,
   type LucideIcon,
@@ -32,13 +33,18 @@ import type {
   DelegatedModuleId,
 } from '@/src/domain/workspace-delegation';
 
-/* =========================================================
+/* =====================================================
    GOLDEN ROSE — WORKSPACE NAVIGATION
-========================================================= */
+===================================================== */
 
 export const MOBILE_APPEARANCE_ROUTE =
   '/workspace/mobile-appearance';
-export const CUSTOMER_ENGAGEMENT_ROUTE = '/workspace/customer-engagement';
+
+export const CUSTOMER_ENGAGEMENT_ROUTE =
+  '/workspace/customer-engagement';
+
+export const CUSTOMER_ORDERS_ROUTE =
+  '/workspace/customer-orders';
 
 interface DelegatedNavigationItem {
   id: DelegatedModuleId;
@@ -55,21 +61,18 @@ const delegatedItems:
       href: '/workspace/wholesale',
       icon: PackageCheck,
     },
-
     {
       id: 'dispatch',
       label: 'Dispatch Management',
       href: '/workspace/dispatch',
       icon: Truck,
     },
-
     {
       id: 'invoices',
       label: 'Invoices & Quotes',
       href: '/workspace/invoices',
       icon: ReceiptText,
     },
-
     {
       id: 'permissions',
       label: 'Staff Permissions',
@@ -78,9 +81,14 @@ const delegatedItems:
     },
   ];
 
-/* =========================================================
+/* =====================================================
    VERIFIED NAVIGATION CONTEXT
-========================================================= */
+
+   Retain existing delegated permissions.
+
+   Permission administration is an owner-only
+   capability in the verified delegation resolver.
+===================================================== */
 
 const DelegatedNavigationContext =
   createContext<
@@ -103,9 +111,9 @@ export function WorkspaceNavigationAccess({
   );
 }
 
-/* =========================================================
+/* =====================================================
    WORKSPACE BRANDING
-========================================================= */
+===================================================== */
 
 export function WorkspaceBrand() {
   return (
@@ -130,9 +138,14 @@ export function WorkspaceBrand() {
   );
 }
 
-/* =========================================================
-   ROUTE MATCHING
-========================================================= */
+/* =====================================================
+   EXACT ROUTE AND DESCENDANT MATCHING
+
+   Customer order details belong to Customer Orders,
+   not Executive Overview.
+
+   Wholesale documents belong to Wholesale Sales.
+===================================================== */
 
 function matchesRoute(
   pathname: string | null,
@@ -147,9 +160,9 @@ function matchesRoute(
   );
 }
 
-/* =========================================================
-   NAVIGATION BUTTON
-========================================================= */
+/* =====================================================
+   SHARED NAVIGATION BUTTON
+===================================================== */
 
 function NavigationButton({
   label,
@@ -167,11 +180,9 @@ function NavigationButton({
       type="button"
       title={label}
       aria-label={label}
-
       aria-current={
         active ? 'page' : undefined
       }
-
       onClick={navigate}
     >
       <Icon
@@ -185,9 +196,9 @@ function NavigationButton({
   );
 }
 
-/* =========================================================
+/* =====================================================
    WORKSPACE NAVIGATION
-========================================================= */
+===================================================== */
 
 export function WorkspaceNavigation({
   label,
@@ -215,18 +226,23 @@ export function WorkspaceNavigation({
   );
 
   /*
-   * In the verified workspace delegation system,
-   * permission administration is exclusively
-   * assigned to owners.
+   * The existing delegation resolver assigns
+   * 'permissions' exclusively to verified owners.
    *
-   * This controls navigation visibility only.
-   * The appearance page and database independently
-   * verify owner authorization.
+   * Navigation visibility is not authorization.
+   * Customer Orders independently verifies the
+   * owner session on every server-side request.
    */
 
-  const canManageMobileAppearance =
+  const ownerAccess =
     livePermissions &&
     authorized.has('permissions');
+
+  const canManageMobileAppearance =
+    ownerAccess;
+
+  const canManageCustomerOrders =
+    ownerAccess;
 
   const visibleModules =
     modules.filter(item => {
@@ -240,21 +256,51 @@ export function WorkspaceNavigation({
       return true;
     });
 
+  /* ===================================================
+     RESOLVE SPECIAL WORKSPACE ROUTES
+  =================================================== */
+
   const isAppearanceRoute =
     matchesRoute(
       pathname,
       MOBILE_APPEARANCE_ROUTE,
     );
 
+  const isEngagementRoute =
+    matchesRoute(
+      pathname,
+      CUSTOMER_ENGAGEMENT_ROUTE,
+    );
+
+  const isCustomerOrdersRoute =
+    matchesRoute(
+      pathname,
+      CUSTOMER_ORDERS_ROUTE,
+    );
+
+  /*
+   * Prevent the shell's overview fallback from
+   * highlighting an unrelated sidebar entry.
+   */
+
   const isDelegatedRoute =
     livePermissions &&
     (
-      isAppearanceRoute || matchesRoute(pathname, CUSTOMER_ENGAGEMENT_ROUTE) ||
+      isAppearanceRoute ||
+      isEngagementRoute ||
+      isCustomerOrdersRoute ||
 
       delegatedItems.some(item =>
-        matchesRoute(pathname, item.href),
+        matchesRoute(
+          pathname,
+          item.href,
+        ),
       )
     );
+
+  /* ===================================================
+     DELEGATED MODULE NAVIGATION
+  =================================================== */
 
   function renderDelegated(
     id: DelegatedModuleId,
@@ -272,14 +318,12 @@ export function WorkspaceNavigation({
         key={item.id}
         label={item.label}
         icon={item.icon}
-
         active={
           matchesRoute(
             pathname,
             item.href,
           )
         }
-
         navigate={() => {
           if (authorized.has(id)) {
             router.push(item.href);
@@ -288,6 +332,39 @@ export function WorkspaceNavigation({
       />
     );
   }
+
+  /* ===================================================
+     CUSTOMER ORDERS — OWNER ONLY
+
+     Keep customer enquiries separate from completed
+     walk-in POS sales and wholesale business sales.
+  =================================================== */
+
+  function renderCustomerOrders() {
+    if (!canManageCustomerOrders) {
+      return null;
+    }
+
+    return (
+      <NavigationButton
+        key="customer-orders"
+        label="Customer Orders"
+        icon={ShoppingBag}
+        active={isCustomerOrdersRoute}
+        navigate={() => {
+          if (canManageCustomerOrders) {
+            router.push(
+              CUSTOMER_ORDERS_ROUTE,
+            );
+          }
+        }}
+      />
+    );
+  }
+
+  /* ===================================================
+     CUSTOMER MOBILE APPEARANCE
+  =================================================== */
 
   function renderMobileAppearance() {
     if (!canManageMobileAppearance) {
@@ -300,7 +377,6 @@ export function WorkspaceNavigation({
         label="Mobile Appearance"
         icon={Smartphone}
         active={isAppearanceRoute}
-
         navigate={() => {
           if (canManageMobileAppearance) {
             router.push(
@@ -312,11 +388,38 @@ export function WorkspaceNavigation({
     );
   }
 
+  /* ===================================================
+     CUSTOMER ENGAGEMENT
+  =================================================== */
+
   function renderEngagement() {
-    if (!canManageMobileAppearance) return null;
-    return <NavigationButton key="customer-engagement" label="Customer Engagement" icon={Smartphone}
-      active={matchesRoute(pathname, CUSTOMER_ENGAGEMENT_ROUTE)} navigate={() => router.push(CUSTOMER_ENGAGEMENT_ROUTE)} />;
+    if (!ownerAccess) {
+      return null;
+    }
+
+    return (
+      <NavigationButton
+        key="customer-engagement"
+        label="Customer Engagement"
+        icon={Smartphone}
+        active={isEngagementRoute}
+        navigate={() => {
+          if (ownerAccess) {
+            router.push(
+              CUSTOMER_ENGAGEMENT_ROUTE,
+            );
+          }
+        }}
+      />
+    );
   }
+
+  /* ===================================================
+     MODULE PLACEMENT
+
+     Insert customer orders immediately after
+     Sales & Orders.
+  =================================================== */
 
   const hasOrders =
     visibleModules.some(
@@ -344,6 +447,12 @@ export function WorkspaceNavigation({
       aria-label={label}
     >
       {visibleModules.flatMap(item => {
+
+        /*
+         * Use verified delegated invoice access
+         * rather than duplicating its entry.
+         */
+
         if (
           livePermissions &&
           item.id === 'invoices'
@@ -358,21 +467,23 @@ export function WorkspaceNavigation({
             key={item.id}
             label={item.label}
             icon={item.icon}
-
             active={
               !isDelegatedRoute &&
               active === item.id
             }
-
             navigate={() =>
               onNavigate(item.id)
             }
           />,
         ];
 
+        /* SALES AND CUSTOMER ORDER MODULES */
+
         if (item.id === 'orders') {
           return [
             ...entries,
+
+            renderCustomerOrders(),
 
             renderDelegated('wholesale'),
 
@@ -384,6 +495,8 @@ export function WorkspaceNavigation({
           ];
         }
 
+        /* STAFF MANAGEMENT AND PERMISSIONS */
+
         if (item.id === 'staff') {
           return [
             ...entries,
@@ -392,11 +505,14 @@ export function WorkspaceNavigation({
           ];
         }
 
+        /* SETTINGS AND CUSTOMER SERVICES */
+
         if (item.id === 'settings') {
           return [
             ...entries,
 
             renderMobileAppearance(),
+
             renderEngagement(),
           ];
         }
@@ -404,8 +520,13 @@ export function WorkspaceNavigation({
         return entries;
       })}
 
+      {/* PRESERVE DELEGATED MODULES FOR ROLES
+          WITHOUT THE STANDARD SALES MODULE */}
+
       {!hasOrders && (
         <>
+          {renderCustomerOrders()}
+
           {renderDelegated('wholesale')}
 
           {renderDelegated('dispatch')}
@@ -418,8 +539,13 @@ export function WorkspaceNavigation({
       {!hasStaff &&
         renderDelegated('permissions')}
 
-      {!hasSettings &&
-        <>{renderMobileAppearance()}{renderEngagement()}</>}
+      {!hasSettings && (
+        <>
+          {renderMobileAppearance()}
+
+          {renderEngagement()}
+        </>
+      )}
     </nav>
   );
 }

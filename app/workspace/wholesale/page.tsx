@@ -1,7 +1,12 @@
+
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
+
+import {
+  Printer,
+} from 'lucide-react';
 
 import {
   WorkspacePageHeader,
@@ -33,10 +38,9 @@ export const metadata: Metadata = {
     'Manage bulk fragrance sales, business customers, negotiated prices, payments and dispatch.',
 };
 
-/* =========================================================
-   GOLDEN ROSE PERFUME
-   WHOLESALE SALES WORKSPACE
-   ========================================================= */
+/* =====================================================
+   GOLDEN ROSE — WHOLESALE SALES WORKSPACE
+===================================================== */
 
 export default function WholesalePage() {
   return (
@@ -55,9 +59,9 @@ export default function WholesalePage() {
   );
 }
 
-/* =========================================================
+/* =====================================================
    AUTHENTICATED WHOLESALE WORKSPACE
-   ========================================================= */
+===================================================== */
 
 async function AuthorizedWholesale() {
   const staff = await requireStaff();
@@ -109,9 +113,11 @@ async function AuthorizedWholesale() {
   const [catalogue, history] =
     await Promise.all([
       initialLocation
+
         ? loadWholesaleCatalogue(
             initialLocation,
           )
+
         : Promise.resolve(null),
 
       loadWholesaleOrders(),
@@ -125,6 +131,22 @@ async function AuthorizedWholesale() {
         description="Sell individual fragrances, packs or cartons to supermarkets, boutiques and other business customers. Record payments, outstanding balances and stock dispatch in one place."
         actions={
           <>
+            {/* PRINT EXISTING ORDERS OR BLANK FORMS */}
+
+            <Link
+              href="/workspace/wholesale/documents"
+              className={workspaceSecondary}
+            >
+              <Printer
+                size={17}
+                aria-hidden="true"
+              />
+
+              Print wholesale documents
+            </Link>
+
+            {/* PRESERVE EXISTING DISPATCH ACCESS */}
+
             {locations.data.canDispatch && (
               <Link
                 href="/workspace/dispatch"

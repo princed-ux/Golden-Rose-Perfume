@@ -1,3 +1,4 @@
+
 'use client';
 
 import {
@@ -21,13 +22,32 @@ import {
   UserRound,
 } from 'lucide-react';
 
-import './site-header.css';
+import {
+  recheckShoppingBag,
+  useShoppingBag,
+} from '@/src/components/use-shopping-bag';
 
+import './site-header.css';
 import './account-access.css';
 
-/* =========================================================
-   GOLDEN ROSE PERFUME — SHARED STOREFRONT HEADER
-   ========================================================= */
+/* =====================================================
+   GOLDEN ROSE PERFUME
+   SHARED STOREFRONT HEADER
+
+   Preserve:
+   - Official Golden Rose logo
+   - Announcement bar
+   - Desktop navigation
+   - Mobile navigation
+   - Fragrance search
+   - Customer account access
+   - Staff login shortcut
+   - Existing light/dark theme
+
+   Add:
+   - Synchronized shopping bag counter
+   - Authentication-aware mobile navigation
+===================================================== */
 
 type NavItem = {
   href: string;
@@ -39,43 +59,44 @@ const NAV_ITEMS: readonly NavItem[] = [
     href: '/',
     label: 'Discover',
   },
-
   {
     href: '/shop',
     label: 'Shop all',
   },
-
   {
     href: '/#categories',
     label: 'Categories',
   },
-
   {
     href: '/about',
     label: 'Our story',
   },
-
   {
     href: '/faq',
     label: 'Help & FAQ',
   },
-
   {
     href: '/contact',
     label: 'Contact',
   },
 ];
 
-/* =========================================================
+/* =====================================================
    PUBLIC NAVIGATION
-   ========================================================= */
+===================================================== */
 
 function PublicNavigation({
   mobile = false,
   pathname,
+  bagCount = 0,
+  signedIn = false,
+  bagReady = false,
 }: {
   mobile?: boolean;
   pathname: string | null;
+  bagCount?: number;
+  signedIn?: boolean;
+  bagReady?: boolean;
 }) {
   return (
     <nav
@@ -95,9 +116,11 @@ function PublicNavigation({
           pathname !== null &&
           (
             href === '/'
+
               ? pathname === '/'
 
               : href.startsWith('/#')
+
                 ? false
 
                 : pathname === href ||
@@ -130,17 +153,35 @@ function PublicNavigation({
 
           <Link href="/cart">
             Shopping bag
+
+            {bagCount > 0 && (
+              <span
+                style={{
+                  marginInlineStart: 8,
+                  color: 'var(--gr-theme-gold)',
+                  fontWeight: 700,
+                }}
+              >
+                ({bagCount})
+              </span>
+            )}
           </Link>
 
-          <div className="gr-site-mobile__account-actions">
-            <Link href="/account/login">
-              Sign in
-            </Link>
+          {/* GUEST-ONLY AUTHENTICATION SHORTCUTS */}
 
-            <Link href="/account/register">
-              Create account
-            </Link>
-          </div>
+          {bagReady && !signedIn && (
+            <div className="gr-site-mobile__account-actions">
+              <Link href="/account/login">
+                Sign in
+              </Link>
+
+              <Link href="/account/register">
+                Create account
+              </Link>
+            </div>
+          )}
+
+          {/* PRESERVE SEPARATE STAFF ACCESS */}
 
           <Link
             href="/staff/login"
@@ -154,9 +195,9 @@ function PublicNavigation({
   );
 }
 
-/* =========================================================
+/* =====================================================
    SHARED STOREFRONT SEARCH
-   ========================================================= */
+===================================================== */
 
 function FragranceSearch({
   menu = false,
@@ -164,7 +205,9 @@ function FragranceSearch({
   menu?: boolean;
 }) {
   const inputId = menu
+
     ? 'gr-site-mobile-search'
+
     : 'gr-site-search';
 
   return (
@@ -218,9 +261,112 @@ function FragranceSearch({
   );
 }
 
-/* =========================================================
+/* =====================================================
+   LIVE SHOPPING BAG ACTION
+
+   The quantity comes from the same shared
+   store used by AddToBag and ShoppingBagScreen.
+
+   There is no separate header-side bag copy.
+===================================================== */
+
+function ShoppingBagLink({
+  count,
+  pathname,
+}: {
+  count: number;
+  pathname: string | null;
+}) {
+  const description =
+    count === 0
+
+      ? 'Shopping bag, empty'
+
+      : `Shopping bag, ${count} ${
+          count === 1
+            ? 'item'
+            : 'items'
+        }`;
+
+  return (
+    <Link
+      href="/cart"
+      className="gr-site-header__icon gr-site-header__bag"
+      aria-label={description}
+      aria-current={
+        pathname === '/cart' ||
+        pathname === '/checkout'
+
+          ? 'page'
+
+          : undefined
+      }
+      title={description}
+      style={{
+        position: 'relative',
+        flexShrink: 0,
+      }}
+    >
+      <ShoppingBag
+        size={20}
+        strokeWidth={1.6}
+        aria-hidden="true"
+      />
+
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 3,
+            insetInlineEnd: -3,
+
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+
+            minWidth: 18,
+            height: 18,
+
+            paddingInline: 4,
+
+            borderRadius: 999,
+
+            border:
+              '1px solid var(--gr-site-bg)',
+
+            background:
+              'var(--gr-theme-strong)',
+
+            color:
+              'var(--gr-theme-on-strong)',
+
+            fontSize: 10,
+            fontWeight: 700,
+            lineHeight: 1,
+            fontVariantNumeric: 'tabular-nums',
+
+            pointerEvents: 'none',
+          }}
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+
+      <span
+        className="gr-site-sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {description}
+      </span>
+    </Link>
+  );
+}
+
+/* =====================================================
    HEADER PRESENTATION
-   ========================================================= */
+===================================================== */
 
 function SiteHeaderContent({
   pathname,
@@ -230,10 +376,38 @@ function SiteHeaderContent({
   const mobileMenuRef =
     useRef<HTMLDetailsElement>(null);
 
+  const {
+    ready,
+    unavailable,
+    signedIn,
+    lines,
+  } = useShoppingBag();
+
+  const bagCount =
+    ready && !unavailable
+
+      ? lines.reduce(
+          (total, item) =>
+            total + item.quantity,
+          0,
+        )
+
+      : 0;
+
   useEffect(() => {
     if (mobileMenuRef.current) {
       mobileMenuRef.current.open = false;
     }
+
+    /*
+     * Recheck session identity on navigation.
+     * Quantity updates do not trigger this effect.
+     */
+
+    if (pathname !== null) {
+      recheckShoppingBag(pathname);
+    }
+
   }, [pathname]);
 
   return (
@@ -257,12 +431,12 @@ function SiteHeaderContent({
         </span>
       </div>
 
-      {/* MAIN HEADER */}
+      {/* MAIN STOREFRONT HEADER */}
 
       <header className="gr-site-header">
         <div className="gr-site-header__inner">
 
-          {/* EXISTING BRAND IDENTITY */}
+          {/* EXISTING OFFICIAL BRAND IDENTITY */}
 
           <Link
             href="/"
@@ -297,11 +471,9 @@ function SiteHeaderContent({
             pathname={pathname}
           />
 
-          {/* ACCOUNT AND SHOPPING ACTIONS */}
+          {/* SEARCH, ACCOUNT AND BAG */}
 
           <div className="gr-site-header__actions">
-
-            {/* SEARCH REMAINS VISIBLE ON MOBILE */}
 
             <FragranceSearch />
 
@@ -310,11 +482,19 @@ function SiteHeaderContent({
             <Link
               href="/account"
               className="gr-site-header__icon gr-site-header__account"
-              aria-label="Your account, sign in or register"
+              aria-label={
+                signedIn
+
+                  ? 'Your Golden Rose account'
+
+                  : 'Your account, sign in or register'
+              }
               aria-current={
                 pathname === '/account' ||
                 pathname?.startsWith('/account/')
+
                   ? 'page'
+
                   : undefined
               }
             >
@@ -324,24 +504,19 @@ function SiteHeaderContent({
                 aria-hidden="true"
               />
 
-              <span>Account</span>
+              <span>
+                Account
+              </span>
             </Link>
 
-            {/* SHOPPING BAG */}
+            {/* SYNCHRONIZED SHOPPING BAG */}
 
-            <Link
-              href="/cart"
-              className="gr-site-header__icon gr-site-header__bag"
-              aria-label="Shopping bag"
-            >
-              <ShoppingBag
-                size={20}
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-            </Link>
+            <ShoppingBagLink
+              count={bagCount}
+              pathname={pathname}
+            />
 
-            {/* MOBILE MENU */}
+            {/* RESPONSIVE MOBILE MENU */}
 
             <details
               className="gr-site-mobile"
@@ -363,7 +538,13 @@ function SiteHeaderContent({
                 <PublicNavigation
                   mobile
                   pathname={pathname}
+                  bagCount={bagCount}
+                  signedIn={signedIn}
+                  bagReady={
+                    ready && !unavailable
+                  }
                 />
+
               </div>
             </details>
           </div>
@@ -373,15 +554,16 @@ function SiteHeaderContent({
   );
 }
 
-/* =========================================================
+/* =====================================================
    RUNTIME-AWARE HEADER
 
-   Preserve the Suspense boundary for Next.js
-   Cache Components and prerendered routes.
-   ========================================================= */
+   Preserve the existing Suspense boundary
+   for Next.js Cache Components.
+===================================================== */
 
 function RouteAwareSiteHeader() {
-  const pathname = usePathname();
+  const pathname =
+    usePathname();
 
   return (
     <SiteHeaderContent
@@ -390,9 +572,9 @@ function RouteAwareSiteHeader() {
   );
 }
 
-/* =========================================================
+/* =====================================================
    PUBLIC HEADER ENTRY
-   ========================================================= */
+===================================================== */
 
 export function SiteHeader() {
   return (
