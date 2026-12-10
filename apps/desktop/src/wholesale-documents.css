@@ -1,0 +1,380 @@
+
+/* =========================================================
+   GOLDEN ROSE PERFUME
+   NATIVE WHOLESALE DOCUMENTS STUDIO
+
+   The shared website document stylesheet
+   provides the branded paper design.
+
+   This file adapts it to the desktop
+   workspace and existing receipt printer
+   configuration.
+   ========================================================= */
+
+#gd-wholesale-documents {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* =========================================================
+   DOCUMENT PREVIEW
+   ========================================================= */
+
+.gd-wholesale-document-preview {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 20px;
+  overflow-x: auto;
+
+  border: 1px solid
+    var(--gr-theme-border);
+
+  border-radius: 10px;
+
+  background:
+    var(--gr-theme-surface-alt);
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print {
+  width: 100%;
+  max-width: 210mm;
+  min-width: 0;
+  margin-inline: auto;
+  background: #ffffff;
+  color: #292522;
+  isolation: isolate;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__header {
+  position: static;
+  width: 100%;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__brand img {
+  object-fit: contain;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__metadata strong {
+  color: #292522;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__table {
+  width: 100%;
+  color: #292522;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__table th {
+  position: static;
+  color: #292522;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__totals strong {
+  color: #292522;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__notes {
+  color: #292522;
+}
+
+.gd-wholesale-document-preview
+.gr-wholesale-print__signatures {
+  color: #292522;
+}
+
+/* =========================================================
+   COMPACT DESKTOP AND TABLET PREVIEW
+   ========================================================= */
+
+@media screen and (max-width: 900px) {
+  .gd-wholesale-document-preview {
+    padding: 12px;
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .gd-wholesale-document-preview {
+    padding: 6px;
+  }
+
+  #gd-wholesale-documents
+  .gs-actions {
+    flex-wrap: wrap;
+  }
+
+  #gd-wholesale-documents
+  .gs-search {
+    align-items: stretch;
+  }
+
+  #gd-wholesale-documents
+  .gs-search-input {
+    flex-basis: 100%;
+  }
+
+  #gd-wholesale-documents
+  .gs-search select {
+    width: 100%;
+  }
+}
+
+/* =========================================================
+   NAMED A4 PAGE FORMAT
+
+   Do not override the global receipt @page
+   rule. The named page is selected only by
+   the wholesale document.
+   ========================================================= */
+
+@page golden-rose-wholesale {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+/* =========================================================
+   DESKTOP PRINT COMPATIBILITY
+
+   Existing desktop receipt printing hides
+   all non-receipt elements with visibility.
+
+   The wholesale document must explicitly
+   restore visibility for its own paper.
+
+   These rules are active only when the
+   wholesale preview exists.
+   ========================================================= */
+
+@media print {
+  html:has(#gr-wholesale-print),
+  body:has(#gr-wholesale-print) {
+    width: auto !important;
+    height: auto !important;
+
+    min-height: 0 !important;
+    max-height: none !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    overflow: visible !important;
+
+    background: #ffffff !important;
+  }
+
+  /* Remove unrelated application content. */
+
+  body:has(#gr-wholesale-print)
+  :not(
+    #gr-wholesale-print,
+    #gr-wholesale-print *,
+    :has(#gr-wholesale-print)
+  ) {
+    display: none !important;
+  }
+
+  /* Release desktop layout constraints. */
+
+  body:has(#gr-wholesale-print)
+  :has(#gr-wholesale-print) {
+    display: block !important;
+
+    position: static !important;
+    inset: auto !important;
+
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    overflow: visible !important;
+
+    border: 0 !important;
+    border-radius: 0 !important;
+
+    background: transparent !important;
+
+    box-shadow: none !important;
+
+    transform: none !important;
+  }
+
+  /* Restore the wholesale paper visibility. */
+
+  body:has(#gr-wholesale-print)
+  #gr-wholesale-print,
+
+  body:has(#gr-wholesale-print)
+  #gr-wholesale-print * {
+    visibility: visible !important;
+  }
+
+  body:has(#gr-wholesale-print)
+  .gd-wholesale-no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* Actual A4 document. */
+
+  body:has(#gr-wholesale-print)
+  #gr-wholesale-print {
+    page: golden-rose-wholesale;
+
+    display: block !important;
+
+    position: static !important;
+
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+
+    height: auto !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    overflow: visible !important;
+
+    border: none !important;
+    border-radius: 0 !important;
+
+    background: #ffffff !important;
+    color: #181818 !important;
+
+    font-size: 10pt !important;
+
+    box-shadow: none !important;
+
+    isolation: auto !important;
+
+    print-color-adjust: economy;
+    -webkit-print-color-adjust: economy;
+  }
+
+  /* Ink-efficient business branding. */
+
+  #gr-wholesale-print
+  .gr-wholesale-print__brand h2,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__heading h1 {
+    color: #222222 !important;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__header {
+    border-bottom-color:
+      #333333 !important;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__notice,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__balance,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__table th {
+    background: #ffffff !important;
+    color: #181818 !important;
+  }
+
+  /* Multi-page wholesale tables. */
+
+  #gr-wholesale-print table {
+    width: 100% !important;
+
+    border-collapse: collapse;
+
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  #gr-wholesale-print thead {
+    display: table-header-group;
+  }
+
+  #gr-wholesale-print tbody {
+    display: table-row-group;
+  }
+
+  #gr-wholesale-print tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #gr-wholesale-print th,
+  #gr-wholesale-print td {
+    position: static !important;
+
+    border: 0.6pt solid
+      #777777 !important;
+
+    color: #181818 !important;
+
+    overflow-wrap: anywhere;
+  }
+
+  /* Preserve sufficient handwriting space. */
+
+  #gr-wholesale-print
+  .gr-wholesale-print__blank-row td {
+    height: 7mm;
+  }
+
+  /* Keep important document blocks together. */
+
+  #gr-wholesale-print
+  .gr-wholesale-print__header,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__metadata,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__fields,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__totals,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__signatures,
+
+  #gr-wholesale-print
+  .gr-wholesale-print__footer {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__notes {
+    overflow-wrap: anywhere;
+  }
+
+  #gr-wholesale-print
+  .gr-wholesale-print__sign-line {
+    min-height: 9mm;
+  }
+}

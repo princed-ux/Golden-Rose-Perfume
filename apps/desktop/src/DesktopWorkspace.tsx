@@ -57,8 +57,8 @@ import {
   DesktopInventory,
 } from "./StockWorkspace";
 
-import { DesktopSales } from "./SalesWorkspace";
-import { DesktopWholesale } from "./WholesaleWorkspace";
+import { DesktopSales } from "./SalesWorkspaceCore";
+import { DesktopWholesale } from "./WholesaleWorkspaceCore";
 import { DesktopBilling } from "./BillingWorkspace";
 
 import {
