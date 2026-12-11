@@ -1,6 +1,6 @@
 {
   "name": "golden-rose-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "@supabase/supabase-js": "2.119.0",
     "@tauri-apps/api": "2.12.5",
     "@tauri-apps/plugin-opener": "2.7.3",
+    "electron-updater": "6.8.12",
     "lucide-react": "1.75.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -38,7 +39,7 @@
     "vite": "8.3.8",
     "vitest": "5.1.1"
   },
-  "main": "electron-shell/main.cjs",
+  "main": "electron-shell/release-main.cjs",
   "build": {
     "appId": "com.goldenroseperfume.desktop",
     "productName": "Golden Rose Perfume",
@@ -48,11 +49,19 @@
     "files": [
       "dist/**/*",
       "electron-shell/*.cjs",
-      "package.json",
-      "!node_modules/**/*"
+      "package.json"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "princed-ux",
+        "repo": "Golden-Rose-Perfume",
+        "private": false
+      }
     ],
     "win": {
       "icon": "src-tauri/icons/icon.ico",
+      "verifyUpdateCodeSignature": true,
       "target": [
         {
           "target": "nsis",

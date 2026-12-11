@@ -1,0 +1,152 @@
+name: Golden Rose Windows Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-rose-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build Windows release candidate
+
+    runs-on: windows-2025
+    timeout-minutes: 45
+
+    env:
+      VITE_WORKSPACE_URL: https://goldenroseperfume.com.ng
+      VITE_SUPABASE_URL: https://eixbmsethgrtezhdmgsh.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.GR_SUPABASE_PUBLISHABLE_KEY }}
+
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      CI: "true"
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.13.0"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+
+      - name: Validate public configuration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if (
+            -not $env:VITE_SUPABASE_PUBLISHABLE_KEY -or
+            -not $env:VITE_SUPABASE_PUBLISHABLE_KEY.StartsWith("sb_publishable_")
+          ) {
+            throw "Configure GR_SUPABASE_PUBLISHABLE_KEY in repository Actions variables."
+          }
+
+      - name: Install shared web dependencies
+        run: npm ci
+
+      - name: Install desktop dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Verify desktop TypeScript
+        working-directory: apps/desktop
+        run: npm run typecheck
+
+      - name: Run desktop unit tests
+        working-directory: apps/desktop
+        run: npm test
+
+      - name: Install browser test dependencies
+        working-directory: apps/desktop
+        run: npx playwright install chrome
+
+      - name: Run browser acceptance tests
+        working-directory: apps/desktop
+        run: npm run test:browser
+
+      - name: Package Windows application
+        working-directory: apps/desktop
+        run: npm run build:windows
+
+      - name: Verify packaged Electron executable
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $exe = Get-Item `
+            ".\release\win-unpacked\Golden Rose Perfume.exe"
+
+          $env:GR_ELECTRON_TEST_EXE = $exe.FullName
+
+          npm run test:browser
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Packaged application acceptance failed."
+          }
+
+      - name: Generate release manifest
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $package = Get-Content package.json -Raw |
+            ConvertFrom-Json
+
+          $name = "Golden-Rose-Perfume-Setup-$($package.version)-x64.exe"
+
+          $installer = Get-Item ".\release\$name"
+
+          $hash = Get-FileHash `
+            $installer.FullName `
+            -Algorithm SHA256
+
+          $signature = Get-AuthenticodeSignature `
+            $installer.FullName
+
+          $manifest = [ordered]@{
+            application = "Golden Rose Perfume"
+            version = $package.version
+            architecture = "x64"
+            filename = $installer.Name
+            bytes = $installer.Length
+            sha256 = $hash.Hash.ToLowerInvariant()
+            signatureStatus = [string]$signature.Status
+            commit = "${{ github.sha }}"
+            buildId = "${{ github.run_id }}"
+            releaseStatus = "candidate"
+          }
+
+          $manifest |
+            ConvertTo-Json |
+            Set-Content `
+              ".\release\release-manifest.json" `
+              -Encoding utf8
+
+          Write-Host "Installer: $($installer.Name)"
+          Write-Host "Size MB: $([math]::Round($installer.Length / 1MB, 2))"
+          Write-Host "SHA256: $($hash.Hash)"
+          Write-Host "Signature: $($signature.Status)"
+
+      - name: Upload verified release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-rose-windows-${{ github.run_id }}
+          path: |
+            apps/desktop/release/Golden-Rose-Perfume-Setup-*-x64.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+            apps/desktop/release/release-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
