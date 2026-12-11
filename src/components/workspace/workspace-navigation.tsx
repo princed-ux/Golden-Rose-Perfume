@@ -1,9 +1,6 @@
-
 "use client";
 
-import type {
-  ComponentProps,
-} from "react";
+import type { ComponentProps } from "react";
 
 import {
   usePathname,
@@ -12,16 +9,12 @@ import {
 
 import {
   ClipboardList,
+  Download,
 } from "lucide-react";
 
 import {
   WorkspaceNavigation as WorkspaceNavigationCore,
 } from "./workspace-navigation-core";
-
-/*
- * Preserve existing exports and the verified
- * delegated navigation context.
- */
 
 export * from "./workspace-navigation-core";
 
@@ -31,6 +24,9 @@ type Props = ComponentProps<
 
 const BUSINESS_CONTROLS =
   "/workspace/business-controls";
+
+const DOWNLOADS =
+  "/downloads";
 
 export function WorkspaceNavigation(
   props: Props,
@@ -52,7 +48,9 @@ export function WorkspaceNavigation(
 
   const active =
     pathname === BUSINESS_CONTROLS ||
-    pathname.startsWith(BUSINESS_CONTROLS + "/");
+    pathname.startsWith(
+      BUSINESS_CONTROLS + "/",
+    );
 
   return (
     <>
@@ -60,11 +58,12 @@ export function WorkspaceNavigation(
         {...props}
       />
 
-      {authorized && (
-        <nav
-          className="owner-nav"
-          aria-label="Advanced business controls"
-        >
+      <nav
+        className="owner-nav"
+        aria-label="Additional business services"
+      >
+
+        {authorized && (
           <button
             type="button"
             title="Business Controls"
@@ -84,8 +83,26 @@ export function WorkspaceNavigation(
 
             <span>Business Controls</span>
           </button>
-        </nav>
-      )}
+        )}
+
+        <button
+          type="button"
+          title="Download Golden Rose applications"
+          aria-label="Download Golden Rose applications"
+          onClick={() =>
+            router.push(DOWNLOADS)
+          }
+        >
+          <Download
+            size={18}
+            strokeWidth={1.65}
+            aria-hidden="true"
+          />
+
+          <span>Download Applications</span>
+        </button>
+
+      </nav>
     </>
   );
 }
