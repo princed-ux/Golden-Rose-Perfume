@@ -16,10 +16,6 @@ import {
 } from '@/src/components/customer-account-shell';
 
 import {
-  formatPrice,
-} from '@/src/lib/golden-rose/contracts';
-
-import {
   requireCustomer,
 } from '@/src/lib/customer/session';
 
@@ -27,121 +23,115 @@ import {
   createClient,
 } from '@/src/lib/supabase/server';
 
+import {
+  isRecord,
+  ORDER_REFERENCE,
+  parsePortalLines,
+  portalDate,
+  portalMoney,
+  validMoney,
+  type PortalLine,
+} from '@/src/domain/customer-order-portal';
+
+import OrderPortalPanel from './order-portal-panel';
+
 export const metadata: Metadata = {
   title: 'My Orders — Golden Rose Perfume',
 };
 
-interface EnquiryItem {
-  name: string;
-  quantity: number;
-  sizeMl: number | null;
-  sku: string | null;
-  priceMinor: number;
-}
+type Status =
+  | 'prepared'
+  | 'contacted'
+  | 'confirmed'
+  | 'cancelled';
 
-interface Enquiry {
+type Enquiry = {
   reference: string;
   createdAt: string;
   updatedAt: string;
-
-  status:
-    | 'prepared'
-    | 'contacted'
-    | 'confirmed'
-    | 'cancelled';
-
+  status: Status;
   totalMinor: number;
   currency: 'NGN';
   delivery: string;
-  items: EnquiryItem[];
-}
+  items: PortalLine[];
+};
 
-interface EnquiryPage {
+type EnquiryPage = {
   items: Enquiry[];
   hasMore: boolean;
-}
+};
 
-const statuses: Record<
-  Enquiry['status'],
-  {
-    name: string;
-    detail: string;
-  }
-> = {
+const statuses: Record<Status, {
+  name: string;
+  detail: string;
+}> = {
   prepared: {
-    name: 'Enquiry prepared',
-
+    name: 'Order request received',
     detail:
-      'This request was saved, but the WhatsApp message still needs to be sent.',
+      'Your order request is recorded. Golden Rose will review product availability.',
   },
-
   contacted: {
-    name: 'In conversation',
-
+    name: 'Under review',
     detail:
-      'The boutique has started reviewing your request. Check your WhatsApp chat.',
+      'The store is reviewing your request and confirming available fragrances.',
   },
-
   confirmed: {
-    name: 'Confirmed by the boutique',
-
+    name: 'Approved',
     detail:
-      'The team confirmed the request. This does not establish that payment was received.',
+      'Your request has been approved. Open order details for the latest invoice, payment and delivery information.',
   },
-
   cancelled: {
     name: 'Cancelled',
-
     detail:
-      'This enquiry has been closed without being recorded as a purchase.',
+      'This request has been closed. Do not make payment.',
   },
 };
 
-/* =========================================================
-   RESPONSE VALIDATION
-   ========================================================= */
-
-function validEnquiry(
-  value: unknown,
-): value is Enquiry {
-  if (!value || typeof value !== 'object') {
-    return false;
+function parseEnquiry(value: unknown): Enquiry {
+  if (
+    !isRecord(value) ||
+    typeof value.reference !== 'string' ||
+    !ORDER_REFERENCE.test(value.reference) ||
+    typeof value.createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.createdAt)) ||
+    typeof value.updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.updatedAt)) ||
+    typeof value.status !== 'string' ||
+    !Object.hasOwn(statuses, value.status) ||
+    value.currency !== 'NGN' ||
+    !validMoney(value.totalMinor) ||
+    typeof value.delivery !== 'string'
+  ) {
+    throw new Error(
+      'The order history could not be verified.',
+    );
   }
 
-  const row = value as Partial<Enquiry>;
+  const items = parsePortalLines(value.items);
 
-  return (
-    typeof row.reference === 'string' &&
-    /^GR-WA-\d+$/.test(row.reference) &&
+  if (
+    items.reduce(
+      (sum, item) =>
+        sum + item.quantity * item.priceMinor,
+      0,
+    ) !== value.totalMinor
+  ) {
+    throw new Error(
+      'The order subtotal could not be verified.',
+    );
+  }
 
-    typeof row.createdAt === 'string' &&
-    typeof row.updatedAt === 'string' &&
-
-    typeof row.status === 'string' &&
-    Object.hasOwn(statuses, row.status) &&
-
-    row.currency === 'NGN' &&
-
-    Number.isSafeInteger(row.totalMinor) &&
-    (row.totalMinor ?? -1) >= 0 &&
-
-    Array.isArray(row.items) &&
-
-    row.items.every(
-      item =>
-        Boolean(item) &&
-        typeof item.name === 'string' &&
-        Number.isInteger(item.quantity) &&
-        item.quantity > 0 &&
-        Number.isSafeInteger(item.priceMinor) &&
-        item.priceMinor >= 0,
-    )
-  );
+  return {
+    reference: value.reference,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    status: value.status as Status,
+    currency: 'NGN',
+    totalMinor: value.totalMinor,
+    delivery: value.delivery,
+    items,
+  };
 }
-
-/* =========================================================
-   AUTHENTICATED ENQUIRY HISTORY
-   ========================================================= */
 
 async function loadEnquiries(
   offset: number,
@@ -156,146 +146,135 @@ async function loadEnquiries(
     },
   );
 
-  if (error) {
-    if (
-      ['PGRST202', '42883'].includes(error.code ?? '')
-    ) {
-      throw new Error(
-        'WhatsApp order tracking has not been enabled yet.',
-      );
-    }
-
-    throw new Error(
-      'Your order enquiries are temporarily unavailable. Please retry.',
-    );
-  }
-
   if (
+    error ||
     !data ||
     !Array.isArray(data.items) ||
-    typeof data.hasMore !== 'boolean' ||
-    !data.items.every(validEnquiry)
+    data.items.length > 20 ||
+    typeof data.hasMore !== 'boolean'
   ) {
     throw new Error(
-      'The enquiry history could not be verified.',
+      'Your order history is temporarily unavailable. Please retry.',
     );
   }
 
   return {
-    items: data.items as Enquiry[],
+    items: data.items.map(parseEnquiry),
     hasMore: data.hasMore,
   };
 }
 
-/* =========================================================
-   ORDER CARD
-   ========================================================= */
+const card =
+  'min-w-0 rounded-2xl border border-[var(--gr-theme-border)] bg-[var(--gr-theme-surface)] p-4 shadow-sm sm:p-6';
+
+const muted =
+  'text-sm leading-6 text-[var(--gr-theme-muted)]';
 
 function EnquiryCard({
   enquiry,
+  viewer,
 }: {
   enquiry: Enquiry;
+  viewer: string;
 }) {
   const status = statuses[enquiry.status];
 
   return (
-    <article className="min-w-0 rounded-2xl border border-[var(--gr-theme-border)] bg-[var(--gr-theme-surface)] p-4 shadow-sm sm:p-6">
+    <article className={card}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-widest text-[var(--gr-theme-gold)]">
             Reference
           </p>
 
-          <h3 className="mt-1 break-words font-serif text-xl text-[var(--gr-theme-text)]">
+          <h3 className="mt-1 break-words font-serif text-xl">
             {enquiry.reference}
           </h3>
 
-          <p className="mt-1 text-xs text-[var(--gr-theme-muted)]">
-            {new Date(enquiry.createdAt).toLocaleString(
-              'en-NG',
-              {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-                timeZone: 'Africa/Lagos',
-              },
-            )}
+          <p className={muted}>
+            {portalDate(enquiry.createdAt)}
           </p>
         </div>
 
-        <span className="max-w-full rounded-lg border border-[var(--gr-theme-border)] bg-[var(--gr-theme-surface-alt)] px-3 py-2 text-xs font-semibold text-[var(--gr-theme-gold)]">
+        <span className="rounded-lg border border-[var(--gr-theme-border)] bg-[var(--gr-theme-surface-alt)] px-3 py-2 text-xs font-semibold">
           {status.name}
         </span>
       </div>
 
-      <p className="mt-3 text-sm leading-6 text-[var(--gr-theme-muted)]">
+      <p className={`mt-3 ${muted}`}>
         {status.detail}
       </p>
 
-      <ul className="mt-4 grid gap-3 border-t border-[var(--gr-theme-border)] pt-4 text-sm text-[var(--gr-theme-text)]">
-        {enquiry.items.map((item, index) => (
+      <ul className="mt-4 grid gap-3 border-t border-[var(--gr-theme-border)] pt-4 text-sm">
+        {enquiry.items.map(item => (
           <li
-            key={`${enquiry.reference}-${index}`}
-            className="flex min-w-0 flex-wrap justify-between gap-2 sm:flex-nowrap sm:gap-4"
+            key={item.variantId}
+            className="flex flex-wrap justify-between gap-3"
           >
             <span className="min-w-0 break-words">
               {item.name}
-
-              {item.sizeMl
-                ? ` · ${item.sizeMl} ml`
-                : ''}
-
+              {item.sizeMl ? ` · ${item.sizeMl} ml` : ''}
               {' × '}
               {item.quantity}
             </span>
 
-            <span className="shrink-0 font-semibold">
-              {formatPrice(
+            <strong>
+              {portalMoney(
                 item.priceMinor * item.quantity,
               )}
-            </span>
+            </strong>
           </li>
         ))}
       </ul>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gr-theme-border)] pt-4">
-        <span className="text-sm text-[var(--gr-theme-muted)]">
-          Estimated product total · Not a paid receipt
+        <span className={muted}>
+          {enquiry.status === 'confirmed'
+            ? 'Reviewed product subtotal'
+            : 'Requested product subtotal'}
         </span>
 
-        <strong className="text-lg text-[var(--gr-theme-text)]">
-          {formatPrice(enquiry.totalMinor)}
+        <strong className="text-lg">
+          {portalMoney(enquiry.totalMinor)}
         </strong>
       </div>
 
       {enquiry.delivery && (
-        <p className="mt-3 break-words text-xs text-[var(--gr-theme-muted)]">
+        <p className={`mt-3 break-words ${muted}`}>
           Requested delivery: {enquiry.delivery}
         </p>
       )}
+
+      <Link
+        href={
+          '/account/orders?reference=' +
+          encodeURIComponent(enquiry.reference)
+        }
+        className="grc-button grc-button--gold mt-5"
+      >
+        View latest order details
+        <ArrowRight size={16} />
+      </Link>
     </article>
   );
 }
 
-/* =========================================================
-   CUSTOMER ORDER PAGE
-   ========================================================= */
-
 type Props = {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{
+    page?: string;
+    reference?: string;
+  }>;
 };
 
-export default function AccountOrdersPage(props: Props) {
+export default function AccountOrdersPage(
+  props: Props,
+) {
   return (
-    <Suspense
-      fallback={
-        <p
-          className="grc-loading"
-          role="status"
-        >
-          Loading your orders…
-        </p>
-      }
-    >
+    <Suspense fallback={
+      <p className="grc-loading" role="status">
+        Loading your orders…
+      </p>
+    }>
       <AccountOrders {...props} />
     </Suspense>
   );
@@ -307,28 +286,32 @@ async function AccountOrders({
   const customer = await requireCustomer();
   const params = await searchParams;
 
-  const rawPage = Number(params.page ?? '1');
+  const requestedPage = Number(params.page ?? '1');
 
   const page =
-    Number.isSafeInteger(rawPage) &&
-    rawPage >= 1 &&
-    rawPage <= 5000
-      ? rawPage
+    Number.isSafeInteger(requestedPage) &&
+    requestedPage >= 1 &&
+    requestedPage <= 5000
+      ? requestedPage
       : 1;
 
-  const offset = (page - 1) * 20;
+  const reference =
+    typeof params.reference === 'string' &&
+    ORDER_REFERENCE.test(params.reference)
+      ? params.reference
+      : null;
 
   let history: EnquiryPage | null = null;
   let error = '';
 
-  try {
-    history = await loadEnquiries(offset);
-
-  } catch (reason) {
-    error =
-      reason instanceof Error
+  if (!reference) {
+    try {
+      history = await loadEnquiries((page - 1) * 20);
+    } catch (reason) {
+      error = reason instanceof Error
         ? reason.message
         : 'Order history could not be loaded.';
+    }
   }
 
   return (
@@ -345,18 +328,36 @@ async function AccountOrders({
           <h1>My orders.</h1>
 
           <p>
-            Follow the fragrance enquiries you prepared
-            on Golden Rose. The boutique confirms stock,
-            delivery, final prices and payment in WhatsApp.
+            Follow your approved fragrances, invoices,
+            payment verification and delivery progress
+            directly from your Golden Rose account.
           </p>
         </header>
 
-        {error ? (
-          <section
-            className="grc-orders-empty"
-            role="alert"
-          >
-            <h2>Enquiry history unavailable</h2>
+        {reference ? (
+          <section className="grid min-w-0 gap-4">
+
+            <Link
+              href="/account/orders"
+              className="grc-button grc-button--soft justify-self-start"
+            >
+              <ArrowLeft size={16} />
+              Back to orders
+            </Link>
+
+            <h2 className="break-all font-serif text-2xl">
+              {reference}
+            </h2>
+
+            <OrderPortalPanel
+              viewer={customer.id}
+              reference={reference}
+            />
+
+          </section>
+        ) : error ? (
+          <section className="grc-orders-empty" role="alert">
+            <h2>Order history unavailable</h2>
 
             <p>{error}</p>
 
@@ -368,44 +369,37 @@ async function AccountOrders({
             </Link>
           </section>
         ) : history?.items.length ? (
-          <section
-            aria-labelledby="grc-orders-title"
-            className="grid min-w-0 gap-4"
-          >
-            <h2
-              id="grc-orders-title"
-              className="font-serif text-2xl text-[var(--gr-theme-text)]"
-            >
-              Your WhatsApp enquiries
+          <section className="grid min-w-0 gap-4">
+            <h2 className="font-serif text-2xl">
+              Your orders
             </h2>
 
             {history.items.map(enquiry => (
               <EnquiryCard
                 key={enquiry.reference}
                 enquiry={enquiry}
+                viewer={customer.id}
               />
             ))}
 
             <nav
-              className="flex flex-wrap justify-between gap-3"
               aria-label="Order history pages"
+              className="flex flex-wrap justify-between gap-3"
             >
               {page > 1 ? (
                 <Link
-                  className="grc-button grc-button--soft"
                   href={`/account/orders?page=${page - 1}`}
+                  className="grc-button grc-button--soft"
                 >
                   <ArrowLeft size={16} />
                   Previous
                 </Link>
-              ) : (
-                <span />
-              )}
+              ) : <span />}
 
               {history.hasMore && (
                 <Link
-                  className="grc-button grc-button--soft"
                   href={`/account/orders?page=${page + 1}`}
+                  className="grc-button grc-button--soft"
                 >
                   Next
                   <ArrowRight size={16} />
@@ -414,42 +408,32 @@ async function AccountOrders({
             </nav>
           </section>
         ) : (
-          <section
-            className="grc-orders-empty"
-            aria-labelledby="grc-orders-title"
-          >
+          <section className="grc-orders-empty">
             <span
               className="grc-orders-empty__art"
               aria-hidden="true"
             />
 
             <div className="grc-panel__heading">
-              <MessageCircle
-                size={24}
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
+              <MessageCircle size={24} />
 
               <span className="grc-eyebrow">
-                ORDER ENQUIRIES
+                YOUR ORDERS
               </span>
             </div>
 
-            <h2 id="grc-orders-title">
-              Your fragrance journey starts here.
-            </h2>
+            <h2>Your fragrance journey starts here.</h2>
 
             <p>
               {page > 1
-                ? 'No WhatsApp enquiries on this page.'
-                : 'No WhatsApp enquiries are attached to this account yet.'}
+                ? 'No orders on this page.'
+                : 'No orders are attached to your account yet.'}
             </p>
 
             <p>
-              Prepare an enquiry from your shopping bag,
-              open WhatsApp, and send the prepared message
-              to the boutique. An enquiry is not a
-              confirmed sale or payment.
+              Prepare an order from your shopping bag.
+              Golden Rose will review availability before
+              issuing your final invoice.
             </p>
 
             {page > 1 && (
@@ -466,16 +450,10 @@ async function AccountOrders({
               className="grc-button grc-button--gold"
             >
               Open my fragrance bag
-
-              <ArrowUpRight
-                size={16}
-                aria-hidden="true"
-              />
+              <ArrowUpRight size={16} />
             </Link>
           </section>
         )}
-
-        {/* CUSTOMER SHOPPING SHORTCUTS */}
 
         <div
           className="grc-quick-grid"
@@ -494,10 +472,7 @@ async function AccountOrders({
 
             <div>
               <h2>Discover perfumes</h2>
-
-              <p>
-                Explore the Golden Rose collection.
-              </p>
+              <p>Explore the Golden Rose collection.</p>
             </div>
 
             <ArrowRight
@@ -516,10 +491,7 @@ async function AccountOrders({
 
             <div>
               <h2>Your account</h2>
-
-              <p>
-                Update your customer details and preferences.
-              </p>
+              <p>Manage your account preferences.</p>
             </div>
 
             <ArrowRight
@@ -528,6 +500,7 @@ async function AccountOrders({
             />
           </Link>
         </div>
+
       </div>
     </CustomerAccountShell>
   );

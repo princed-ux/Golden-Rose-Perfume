@@ -6,6 +6,20 @@ import {
   createClient,
 } from '@/src/lib/supabase/server';
 
+import {
+  isRecord,
+  ORDER_REFERENCE,
+  ORDER_LABELS,
+  ORDER_STAGES,
+  parsePortalLines,
+  parsePaymentInstructions,
+  portalMoney,
+  validMoney,
+  type OrderStage,
+  type PortalLine,
+  type PaymentInstructions,
+} from '@/src/domain/customer-order-portal';
+
 export const metadata: Metadata = {
   title: 'Your Confirmed Order',
   robots: {
@@ -17,33 +31,120 @@ export const metadata: Metadata = {
 
 const TOKEN = /^[a-f0-9]{64}$/;
 
-const money = (minor: number) =>
-  new Intl.NumberFormat('en-NG', {
-    style: 'currency',
-    currency: 'NGN',
-  }).format(minor / 100);
-
 type Quote = {
   reference: string;
   revision: number;
-  stage: string;
+  stage: OrderStage;
   totalMinor: number;
+  originalTotalMinor: number;
   expiresAt: string;
-  items: {
-    variantId: string;
-    name: string;
-    quantity: number;
-    sizeMl: number | null;
-    priceMinor: number;
-  }[];
+  items: PortalLine[];
+  paymentInstructions: PaymentInstructions | null;
   invoice: {
     number: string;
-    state: string;
+    state: 'issued' | 'voided';
     totalMinor: number;
     paidMinor: number;
     balanceMinor: number | null;
   } | null;
 };
+
+function parseQuote(value: unknown): Quote {
+  if (
+    !isRecord(value) ||
+    typeof value.reference !== 'string' ||
+    !ORDER_REFERENCE.test(value.reference) ||
+    typeof value.revision !== 'number' ||
+    !Number.isSafeInteger(value.revision) ||
+    value.revision < 1 ||
+    !ORDER_STAGES.some(stage => stage === value.stage) ||
+    !validMoney(value.totalMinor) ||
+    !validMoney(value.originalTotalMinor) ||
+    typeof value.expiresAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.expiresAt)) ||
+    Date.parse(value.expiresAt) <= Date.now()
+  ) {
+    throw new Error('Invalid order summary.');
+  }
+
+  const items = parsePortalLines(value.items);
+
+  if (
+    items.reduce(
+      (sum, item) =>
+        sum + item.quantity * item.priceMinor,
+      0,
+    ) !== value.totalMinor
+  ) {
+    throw new Error('Invalid order subtotal.');
+  }
+
+  let invoice: Quote['invoice'] = null;
+
+  if (value.invoice !== null) {
+    const raw = value.invoice;
+
+    if (
+      !isRecord(raw) ||
+      typeof raw.number !== 'string' ||
+      !/^\d{1,19}$/.test(raw.number) ||
+      (
+        raw.state !== 'issued' &&
+        raw.state !== 'voided'
+      ) ||
+      !validMoney(raw.totalMinor) ||
+      !validMoney(raw.paidMinor) ||
+      (
+        raw.state === 'issued' &&
+        (
+          !validMoney(raw.balanceMinor) ||
+          raw.balanceMinor !==
+            Math.max(raw.totalMinor - raw.paidMinor, 0)
+        )
+      ) ||
+      (
+        raw.state === 'voided' &&
+        raw.balanceMinor !== null
+      )
+    ) {
+      throw new Error('Invalid invoice summary.');
+    }
+
+    invoice = {
+      number: raw.number,
+      state: raw.state,
+      totalMinor: raw.totalMinor,
+      paidMinor: raw.paidMinor,
+      balanceMinor: raw.balanceMinor as number | null,
+    };
+  }
+
+  const stage = value.stage as OrderStage;
+
+  const mayPay =
+    stage !== 'cancelled' &&
+    stage !== 'invoice_voided' &&
+    invoice?.state === 'issued' &&
+    invoice.balanceMinor !== null &&
+    invoice.balanceMinor > 0;
+
+  return {
+    reference: value.reference,
+    revision: value.revision,
+    stage,
+    totalMinor: value.totalMinor,
+    originalTotalMinor: value.originalTotalMinor,
+    expiresAt: value.expiresAt,
+    items,
+    invoice,
+    paymentInstructions: mayPay
+      ? parsePaymentInstructions(
+          value.paymentInstructions,
+          value.reference,
+        )
+      : null,
+  };
+}
 
 export default function CustomerOrderReviewPage({
   params,
@@ -51,13 +152,11 @@ export default function CustomerOrderReviewPage({
   params: Promise<{ token: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <p className="p-8 text-center" role="status">
-          Loading your order…
-        </p>
-      }
-    >
+    <Suspense fallback={
+      <p className="p-8 text-center" role="status">
+        Loading your order…
+      </p>
+    }>
       <OrderSummary params={params} />
     </Suspense>
   );
@@ -71,20 +170,30 @@ function Unavailable() {
       </h1>
 
       <p className="mt-4 text-sm opacity-75">
-        This link may have expired or been replaced by
-        a newer order revision. Ask Golden Rose for
-        the latest link.
+        This link may have expired, been replaced by a
+        newer revision or become temporarily unavailable.
+        Ask Golden Rose for the latest order information.
       </p>
 
       <Link
-        href="/"
+        href="/account/orders"
         className="mt-6 inline-block underline"
+      >
+        View my orders
+      </Link>
+
+      <Link
+        href="/"
+        className="mt-4 block underline"
       >
         Return to Golden Rose
       </Link>
     </main>
   );
 }
+
+const panel =
+  'rounded-2xl border border-current/15 p-5 sm:p-7';
 
 async function OrderSummary({
   params,
@@ -97,22 +206,30 @@ async function OrderSummary({
     return <Unavailable />;
   }
 
-  const client = await createClient();
+  let quote: Quote;
 
-  const { data, error } = await client.rpc(
-    'gr_whatsapp_order_quote',
-    {
-      p_token: token,
-    },
-  );
+  try {
+    const client = await createClient();
 
-  if (error || !data) {
+    const { data, error } = await client.rpc(
+      'gr_whatsapp_order_quote',
+      {
+        p_token: token,
+      },
+    );
+
+    if (error || !data) {
+      return <Unavailable />;
+    }
+
+    quote = parseQuote(data);
+
+  } catch {
     return <Unavailable />;
   }
 
-  const quote = data as Quote;
-
   const invoice = quote.invoice;
+  const bank = quote.paymentInstructions;
 
   const cancelled =
     quote.stage === 'cancelled' ||
@@ -131,27 +248,36 @@ async function OrderSummary({
 
   return (
     <main className="mx-auto grid max-w-2xl gap-6 px-4 py-10 sm:px-6 sm:py-16">
+
       <header className="text-center">
         <p className="text-xs font-semibold uppercase tracking-[0.3em] opacity-70">
           Golden Rose Perfume
         </p>
 
         <h1 className="mt-4 text-3xl font-semibold sm:text-4xl">
-          Your confirmed order
+          {cancelled
+            ? 'Order cancelled'
+            : 'Your reviewed order'}
         </h1>
 
-        <p className="mt-2 text-sm opacity-70">
+        <p className="mt-2 break-all text-sm opacity-70">
           {quote.reference}
         </p>
 
-        <p className="mt-3 text-sm capitalize">
-          {quote.stage.replaceAll('_', ' ')}
+        <p className="mt-3 font-semibold">
+          {ORDER_LABELS[quote.stage]}
+        </p>
+
+        <p className="mt-2 text-xs opacity-70">
+          Revision {quote.revision}
         </p>
       </header>
 
-      <section className="rounded-2xl border border-current/15 p-5 sm:p-7">
+      <section className={panel}>
         <h2 className="mb-4 text-lg font-semibold">
-          Confirmed fragrances
+          {cancelled
+            ? 'Previously reviewed fragrances'
+            : 'Confirmed fragrances'}
         </h2>
 
         {quote.items.map(item => (
@@ -160,7 +286,7 @@ async function OrderSummary({
             className="flex flex-wrap justify-between gap-3 border-b border-current/10 py-4"
           >
             <div className="min-w-0">
-              <h3 className="font-medium">
+              <h3 className="break-words font-medium">
                 {item.name}
               </h3>
 
@@ -169,101 +295,190 @@ async function OrderSummary({
                   ? `${item.sizeMl} ml · `
                   : ''}
                 {item.quantity} ×{' '}
-                {money(item.priceMinor)}
+                {portalMoney(item.priceMinor)}
               </p>
             </div>
 
-            <p className="font-medium">
-              {money(
+            <strong>
+              {portalMoney(
                 item.quantity * item.priceMinor,
               )}
-            </p>
+            </strong>
           </div>
         ))}
 
         <div className="mt-5 grid gap-3 text-sm">
-          <div className="flex justify-between">
-            <span>Product subtotal</span>
+
+          {quote.originalTotalMinor !==
+            quote.totalMinor && (
+              <div className="flex justify-between gap-3">
+                <span>Original product subtotal</span>
+
+                <del>
+                  {portalMoney(quote.originalTotalMinor)}
+                </del>
+              </div>
+            )}
+
+          <div className="flex justify-between gap-3">
+            <span>Reviewed product subtotal</span>
 
             <strong>
-              {money(quote.totalMinor)}
+              {portalMoney(quote.totalMinor)}
             </strong>
           </div>
 
           {invoice && (
             <>
-              <div className="flex justify-between">
-                <span>
-                  Invoice #{invoice.number}
-                </span>
+              <div className="flex justify-between gap-3">
+                <span>Invoice #{invoice.number}</span>
 
                 <strong>
-                  {money(invoice.totalMinor)}
+                  {portalMoney(invoice.totalMinor)}
                 </strong>
               </div>
 
-              <div className="flex justify-between">
-                <span>Verified payment</span>
+              <div className="flex justify-between gap-3">
+                <span>Verified payments</span>
 
                 <strong>
-                  {money(invoice.paidMinor)}
+                  {portalMoney(invoice.paidMinor)}
                 </strong>
               </div>
 
               {invoice.balanceMinor !== null && (
-                <div className="flex justify-between border-t border-current/15 pt-4 text-lg font-semibold">
+                <div className="flex justify-between gap-3 border-t border-current/15 pt-4 text-lg font-semibold">
                   <span>Amount outstanding</span>
 
                   <span>
-                    {money(invoice.balanceMinor)}
+                    {portalMoney(invoice.balanceMinor)}
                   </span>
                 </div>
               )}
             </>
           )}
+
         </div>
       </section>
 
-      <section className="rounded-2xl border border-current/15 p-5 sm:p-7">
+      <section className={panel}>
         <h2 className="text-lg font-semibold">
           Payment and delivery
         </h2>
 
         {cancelled ? (
-          <p className="mt-3 text-sm">
+          <p role="alert" className="mt-3 text-sm">
             This order or invoice has been cancelled.
             Do not make payment using this link.
           </p>
         ) : settled ? (
           <p className="mt-3 text-sm">
-            Your invoice has been fully settled and
-            verified. Golden Rose will communicate the
-            preparation and delivery arrangements.
+            Your invoice has been fully settled and verified.
+            Follow the latest preparation and delivery
+            status above.
           </p>
         ) : awaitingPayment ? (
-          <p className="mt-3 text-sm leading-relaxed">
-            Payment is by bank transfer. Golden Rose
-            will confirm the official bank account
-            details in your WhatsApp conversation.
-            Please quote your order reference when
-            sending payment information. Your order
-            will only proceed after payment has been
-            verified.
-          </p>
+          bank ? (
+            <div className="mt-4 grid gap-4">
+
+              <p className="text-sm">
+                Transfer the outstanding amount to the
+                official Golden Rose receiving account.
+              </p>
+
+              <dl className="grid gap-3 rounded-xl border border-current/15 p-4">
+
+                <div>
+                  <dt className="text-xs opacity-70">
+                    Bank name
+                  </dt>
+
+                  <dd className="font-semibold">
+                    {bank.bankName}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs opacity-70">
+                    Account name
+                  </dt>
+
+                  <dd className="break-words font-semibold">
+                    {bank.accountName}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs opacity-70">
+                    Account number
+                  </dt>
+
+                  <dd className="select-all text-xl font-semibold tracking-wider">
+                    {bank.accountNumber}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs opacity-70">
+                    Transfer reference
+                  </dt>
+
+                  <dd className="select-all break-all font-semibold">
+                    {bank.reference}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs opacity-70">
+                    Amount payable
+                  </dt>
+
+                  <dd className="text-xl font-semibold">
+                    {portalMoney(invoice!.balanceMinor!)}
+                  </dd>
+                </div>
+
+              </dl>
+
+              <p className="text-sm leading-relaxed">
+                Payment is only confirmed after Golden Rose
+                verifies receipt of the transfer. Keep your
+                transfer reference. Do not make a duplicate
+                payment while verification is pending.
+              </p>
+
+            </div>
+          ) : (
+            <p className="mt-3 text-sm leading-relaxed">
+              Your invoice is available, but the official
+              receiving account has not been configured.
+              Do not transfer money until the store provides
+              verified payment instructions.
+            </p>
+          )
         ) : (
           <p className="mt-3 text-sm leading-relaxed">
-            Your products have been reviewed.
-            Please wait for Golden Rose to send the
-            final invoice, delivery arrangements and
-            bank-transfer instructions before making
-            payment.
+            Your products have been reviewed. The official
+            invoice and payment instructions will appear
+            here when Golden Rose issues the invoice.
+            Do not make payment before then.
           </p>
         )}
       </section>
 
+      <Link
+        href={`/account/orders?reference=${encodeURIComponent(quote.reference)}`}
+        className="rounded-xl border border-current/20 px-5 py-3 text-center text-sm font-semibold"
+      >
+        Open order in my account
+      </Link>
+
       <p className="text-center text-xs opacity-60">
         This is a private order-summary link.
-        Do not forward it to unrelated persons.
+        Keep it confidential. Refresh this page for the
+        latest order and payment information.
+        Guest orders are not automatically attached
+        to newly created accounts.
       </p>
 
       <Link
@@ -272,6 +487,7 @@ async function OrderSummary({
       >
         Continue shopping
       </Link>
+
     </main>
   );
 }

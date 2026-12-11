@@ -1,8 +1,12 @@
-
 import 'server-only';
 
-import { getSupabaseConfig } from '@/src/lib/supabase/config';
-import { normalizeWhatsAppNumber } from './bag';
+import {
+  getSupabaseConfig,
+} from '@/src/lib/supabase/config';
+
+import {
+  normalizeWhatsAppNumber,
+} from './bag';
 
 export interface CheckoutWhatsAppContact {
   id: string;
@@ -25,17 +29,30 @@ interface RawContact {
   isPrimary?: unknown;
 }
 
+type ContactRegistry = {
+  primaryId: string | null;
+  contacts: CheckoutWhatsAppContact[];
+};
+
 export class CheckoutContactUnavailableError extends Error {
   constructor() {
     super(
-      'Golden Rose WhatsApp settings are temporarily unavailable.'
+      'Golden Rose WhatsApp settings are temporarily unavailable.',
     );
-    this.name = 'CheckoutContactUnavailableError';
+
+    this.name =
+      'CheckoutContactUnavailableError';
   }
 }
 
-function parseContact(value: unknown): CheckoutWhatsAppContact | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+function parseContact(
+  value: unknown,
+): CheckoutWhatsAppContact | null {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) {
     return null;
   }
 
@@ -46,55 +63,59 @@ function parseContact(value: unknown): CheckoutWhatsAppContact | null {
   }
 
   const number = normalizeWhatsAppNumber(
-    typeof item.number === 'string' ? item.number : undefined
+    typeof item.number === 'string'
+      ? item.number
+      : undefined,
   );
 
-  if (!number) {
+  if (
+    !number ||
+    (
+      item.purpose !== 'orders' &&
+      item.purpose !== 'support' &&
+      item.purpose !== 'branch'
+    )
+  ) {
     return null;
   }
 
   return {
     id: item.id,
     label:
-      typeof item.label === 'string' && item.label.trim()
+      typeof item.label === 'string' &&
+      item.label.trim()
         ? item.label.trim()
         : 'Golden Rose Perfume',
     number,
-    purpose:
-      typeof item.purpose === 'string'
-        ? item.purpose
-        : 'orders',
+    purpose: item.purpose,
   };
 }
 
-/**
- * Reads the owner's active WhatsApp contacts from the
- * deployed public store-contacts Edge Function.
- *
- * This is server-only. No staff identity, service-role
- * key, or privileged database credentials are exposed.
- *
- * Returns null when no active contact is configured.
- * Throws when the contact service cannot be verified.
- */
-export async function getCheckoutWhatsAppContact():
-  Promise<CheckoutWhatsAppContact | null> {
+async function loadContacts():
+  Promise<ContactRegistry> {
+
   try {
-    const { url, publishableKey } = getSupabaseConfig();
+    const {
+      url,
+      publishableKey,
+    } = getSupabaseConfig();
 
     const endpoint = new URL(
       'functions/v1/store-contacts',
-      url.replace(/\/?$/, '/')
+      url.replace(/\/?$/, '/'),
     );
 
     const response = await fetch(endpoint, {
       method: 'GET',
+
       headers: {
         apikey: publishableKey,
         Accept: 'application/json',
       },
+
       cache: 'no-store',
       redirect: 'error',
+
       signal: AbortSignal.timeout(8000),
     });
 
@@ -102,44 +123,116 @@ export async function getCheckoutWhatsAppContact():
       throw new CheckoutContactUnavailableError();
     }
 
-    const payload: unknown = await response.json();
+    const payload: unknown =
+      await response.json();
 
-    if (!payload || typeof payload !== 'object') {
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) {
       throw new CheckoutContactUnavailableError();
     }
 
     const data = payload as ContactResponse;
 
-    if (data.ok !== true || !Array.isArray(data.numbers)) {
+    if (
+      data.ok !== true ||
+      !Array.isArray(data.numbers)
+    ) {
       throw new CheckoutContactUnavailableError();
-    }
-
-    if (data.numbers.length === 0) {
-      return null;
     }
 
     const contacts = data.numbers
       .map(parseContact)
       .filter(
         (item): item is CheckoutWhatsAppContact =>
-          item !== null
+          item !== null,
       );
 
-    if (contacts.length === 0) {
+    if (
+      data.numbers.length > 0 &&
+      contacts.length === 0
+    ) {
       throw new CheckoutContactUnavailableError();
     }
 
-    const primaryId =
-      typeof data.primaryId === 'string'
-        ? data.primaryId
-        : null;
+    return {
+      primaryId:
+        typeof data.primaryId === 'string'
+          ? data.primaryId
+          : null,
 
-    return (
-      contacts.find((item) => item.id === primaryId) ??
-      contacts.find((item) => item.purpose === 'orders') ??
-      contacts[0]
-    );
+      contacts,
+    };
+
   } catch {
     throw new CheckoutContactUnavailableError();
   }
+}
+
+/*
+ * Orders always go to an active ordering contact.
+ *
+ * The designated primary ordering number is preferred.
+ * Support and branch-only contacts are never selected
+ * automatically for customer checkout.
+ */
+
+export async function getCheckoutWhatsAppContact():
+  Promise<CheckoutWhatsAppContact | null> {
+
+  const {
+    contacts,
+    primaryId,
+  } = await loadContacts();
+
+  const ordering = contacts.filter(
+    contact => contact.purpose === 'orders',
+  );
+
+  return (
+    ordering.find(
+      contact => contact.id === primaryId,
+    ) ??
+    ordering[0] ??
+    null
+  );
+}
+
+/*
+ * Dedicated support contact.
+ *
+ * Consumers may choose an explicit ordering-team
+ * fallback if no support contact has been configured.
+ */
+
+export async function getSupportWhatsAppContact():
+  Promise<CheckoutWhatsAppContact | null> {
+
+  const {
+    contacts,
+    primaryId,
+  } = await loadContacts();
+
+  const support = contacts.filter(
+    contact => contact.purpose === 'support',
+  );
+
+  return (
+    support.find(
+      contact => contact.id === primaryId,
+    ) ??
+    support[0] ??
+    null
+  );
+}
+
+export async function getActiveWhatsAppContacts():
+  Promise<CheckoutWhatsAppContact[]> {
+
+  const { contacts } =
+    await loadContacts();
+
+  return contacts;
 }
