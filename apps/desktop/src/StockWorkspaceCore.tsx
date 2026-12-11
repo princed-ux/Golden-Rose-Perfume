@@ -1,4 +1,4 @@
-﻿import {
+import {
   useCallback,
   useState,
   type FormEvent,
@@ -137,7 +137,7 @@ function RecoveryNotice({
             disabled={busy}
             onClick={retry}
           >
-            {busy ? "CheckingΓÇª" : "Retry saved request"}
+            {busy ? "Checking…" : "Retry saved request"}
           </button>
 
           <button
@@ -165,7 +165,7 @@ function Loading({
   if (loading) {
     return (
       <p className="gs-notice" role="status">
-        Loading live business recordsΓÇª
+        Loading live business records…
       </p>
     );
   }
@@ -199,7 +199,7 @@ function Metric({
       <span>{label}</span>
 
       <strong>
-        {value === undefined ? "ΓÇö" : number(value)}
+        {value === undefined ? "—" : number(value)}
       </strong>
     </article>
   );
@@ -425,7 +425,7 @@ function VariantFields({
       </label>
 
       <label>
-        Selling price (Γéª)
+        Selling price (₦)
 
         <input
           name="price"
@@ -653,7 +653,7 @@ function ProductEditor({
 
                 <small>
                   {variant.sku || "No SKU"}
-                  {" ┬╖ "}
+                  {" · "}
                   {formatPrice(
                     variant.priceMinor,
                     variant.currency,
@@ -1069,7 +1069,7 @@ export function DesktopProducts({
                         </td>
 
                         <td>
-                          {product.brand || "ΓÇö"}
+                          {product.brand || "—"}
 
                           <small>
                             {product.category || "Uncategorized"}
@@ -1089,7 +1089,7 @@ export function DesktopProducts({
                         <td>
                           {prices.length
                             ? formatPrice(Math.min(...prices))
-                            : "ΓÇö"}
+                            : "—"}
 
                           {prices.length > 1 &&
                             Math.max(...prices) !==
@@ -1175,7 +1175,7 @@ function StockQuantity({
     <>
       {showStockQuantity(item)
         ? number(value)
-        : "ΓÇö"}
+        : "—"}
     </>
   );
 }
@@ -1228,7 +1228,7 @@ function ReceivingForm({
               variant.barcode,
             ]
               .filter(Boolean)
-              .join(" ┬╖ "),
+              .join(" · "),
           })),
       ) ?? [];
 
@@ -1619,7 +1619,7 @@ export function DesktopInventory({
       {totals && (
         <p className="gs-muted">
           {number(totals.activeStores)} active store(s)
-          {" ┬╖ "}
+          {" · "}
           {number(totals.missingBalanceRows)} missing
           balance record(s)
         </p>
@@ -1703,7 +1703,7 @@ export function DesktopInventory({
                               : "",
                           ]
                             .filter(Boolean)
-                            .join(" ┬╖ ")}
+                            .join(" · ")}
                         </small>
 
                         {item.barcode && (
@@ -1802,9 +1802,9 @@ export function DesktopInventory({
 
                 <small>
                   {location.code}
-                  {" ┬╖ "}
+                  {" · "}
                   {location.type}
-                  {" ┬╖ "}
+                  {" · "}
                   {location.active ? "Active" : "Inactive"}
                 </small>
               </div>

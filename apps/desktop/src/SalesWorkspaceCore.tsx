@@ -1,4 +1,4 @@
-﻿import {
+import {
   useCallback,
   useState,
   type FormEvent,
@@ -119,7 +119,7 @@ function Feedback({
   if (loading) {
     return (
       <p className="gs-notice" role="status">
-        Retrieving live sales recordsΓÇª
+        Retrieving live sales records…
       </p>
     );
   }
@@ -384,28 +384,28 @@ function CompletedSales({
 
       <div className="gs-metric-grid">
         <article className="gs-metric">
-          <span>Completed sales ┬╖ current page</span>
+          <span>Completed sales · current page</span>
           <strong>
-            {sales.data ? records.length : "ΓÇö"}
+            {sales.data ? records.length : "—"}
           </strong>
         </article>
 
         <article className="gs-metric">
-          <span>Revenue ┬╖ current page</span>
+          <span>Revenue · current page</span>
           <strong>
             {sales.data &&
             Number.isSafeInteger(pageTotal)
               ? money(pageTotal)
-              : "ΓÇö"}
+              : "—"}
           </strong>
         </article>
 
         <article className="gs-metric">
-          <span>Units sold ┬╖ current page</span>
+          <span>Units sold · current page</span>
           <strong>
             {sales.data
               ? pageUnits.toLocaleString("en-NG")
-              : "ΓÇö"}
+              : "—"}
           </strong>
         </article>
       </div>
@@ -556,7 +556,7 @@ function EnquiryDetail({
                     <small>
                       {item.sku || ""}
                       {item.sizeMl
-                        ? ` ┬╖ ${item.sizeMl} ml`
+                        ? ` · ${item.sizeMl} ml`
                         : ""}
                     </small>
                   </td>

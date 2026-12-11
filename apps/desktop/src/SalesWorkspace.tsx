@@ -2,8 +2,9 @@
 import { useState } from "react";
 
 import {
-  ReceiptText,
-  ShoppingBag,
+  Database,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 
 import type {
@@ -12,186 +13,134 @@ import type {
 } from "./api";
 
 import {
-  DesktopSales as DesktopSalesCore,
-} from "./SalesWorkspaceCore";
+  DesktopProducts as DesktopProductsCore,
+  DesktopInventory as DesktopInventoryCore,
+} from "./StockWorkspaceCore";
 
 import {
-  DesktopCustomerOrders,
-} from "./CustomerOrderWorkspace";
+  DesktopDataManagement,
+} from "./DataManagementWorkspace";
+
+import {
+  canViewModule,
+} from "../../../src/domain/permissions";
 
 import "./stock-workspace.css";
 
-/* =========================================================
-   GOLDEN ROSE PERFUME
-   UNIFIED SALES AND CUSTOMER ORDERS WORKSPACE
-
-   Existing functionality:
-   - Retail sales history
-   - POS receipts
-   - WhatsApp enquiries
-
-   Additional functionality:
-   - Customer order lifecycle
-   - Order review and approval
-   - Invoice issuance
-   - Payment verification workflow
-   - Preparation and dispatch tracking
-
-   Customer order management remains restricted
-   to the authorized business owner.
-   ========================================================= */
+/*
+ * Golden Rose Perfume
+ *
+ * Connect the existing product workspace
+ * to native Data Management.
+ *
+ * Preserve all original product, inventory,
+ * publication and receiving functionality.
+ */
 
 interface Props {
   api: DesktopApi;
-
   staff: StaffIdentity;
 }
 
-type SalesSection =
-  | "retail"
-  | "customer-orders";
-
-/* =========================================================
-   WORKSPACE ENTRY POINT
-
-   Reset workspace state whenever the
-   authenticated employee identity changes.
-   ========================================================= */
-
-export function DesktopSales(
-  props: Props,
-) {
+export function DesktopProducts(props: Props) {
   return (
-    <SalesWorkspaceContent
-      key={[
-        props.staff.id,
-        props.staff.role,
-      ].join(":")}
+    <ProductWorkspace
+      key={`${props.staff.id}:${props.staff.role}`}
       {...props}
     />
   );
 }
 
-/* =========================================================
-   SALES WORKSPACE CONTENT
-   ========================================================= */
-
-function SalesWorkspaceContent({
+function ProductWorkspace({
   api,
   staff,
 }: Props) {
-  const [section, setSection] =
-    useState<SalesSection>(
-      "retail",
-    );
+  const [open, setOpen] = useState(false);
 
-  const owner =
-    staff.role === "owner";
+  const allowed = canViewModule(
+    staff.role,
+    "products",
+  );
 
-  /*
-   * Non-owner employees retain the
-   * original authorized sales workspace.
-   *
-   * Do not expose owner-only customer
-   * order approval operations.
-   */
-
-  if (!owner) {
-    return (
-      <DesktopSalesCore
-        api={api}
-        staff={staff}
-      />
-    );
-  }
+  const owner = staff.role === "owner";
 
   return (
     <section className="gs-workspace">
-      {/* ======================================
-          OWNER SALES NAVIGATION
-          ====================================== */}
+      {allowed && (
+        <section className="gs-panel">
+          <div className="gs-section-heading">
+            <div>
+              <h3>
+                <Database size={19} />
 
-      <nav
-        className="gs-actions"
-        aria-label="Sales workspace sections"
-      >
-        <button
-          type="button"
-          className={
-            section === "retail"
-              ? "gd-primary"
-              : "gd-secondary"
-          }
-          aria-pressed={
-            section === "retail"
-          }
-          onClick={() =>
-            setSection("retail")
-          }
-        >
-          <ReceiptText size={17} />
+                Catalogue Data Management
+              </h3>
 
-          Retail sales & enquiries
-        </button>
+              <p className="gs-muted">
+                {owner
+                  ? "Import and export catalogue records, review import history and migrate historical Odoo sales."
+                  : "Export authorized catalogue records as CSV or JSON."}
+              </p>
+            </div>
 
-        <button
-          type="button"
-          className={
-            section === "customer-orders"
-              ? "gd-primary"
-              : "gd-secondary"
-          }
-          aria-pressed={
-            section === "customer-orders"
-          }
-          onClick={() =>
-            setSection(
-              "customer-orders",
-            )
-          }
-        >
-          <ShoppingBag size={17} />
+            <button
+              type="button"
+              className="gd-secondary"
+              aria-expanded={open}
+              aria-controls={
+                open
+                  ? "gd-catalogue-data-management"
+                  : undefined
+              }
+              onClick={() =>
+                setOpen(current => !current)
+              }
+            >
+              {open ? (
+                <>
+                  <ChevronUp size={17} />
 
-          Customer orders
-        </button>
-      </nav>
+                  Close Data Management
+                </>
+              ) : (
+                <>
+                  <ChevronDown size={17} />
 
-      {/* ======================================
-          EXISTING RETAIL SALES WORKSPACE
-
-          Preserve the original implementation
-          and its existing navigation state.
-          ====================================== */}
-
-      <div
-        hidden={section !== "retail"}
-        style={{
-          display:
-            section === "retail"
-              ? "block"
-              : "none",
-        }}
-      >
-        <DesktopSalesCore
-          api={api}
-          staff={staff}
-        />
-      </div>
-
-      {/* ======================================
-          CUSTOMER ORDER LIFECYCLE
-
-          The customer order module independently
-          verifies active owner authorization
-          before retrieving or updating records.
-          ====================================== */}
-
-      {section === "customer-orders" && (
-        <DesktopCustomerOrders
-          api={api}
-          staff={staff}
-        />
+                  Open Data Management
+                </>
+              )}
+            </button>
+          </div>
+        </section>
       )}
+
+      {allowed && open && (
+        <section id="gd-catalogue-data-management">
+          <DesktopDataManagement
+            api={api}
+            staff={staff}
+          />
+        </section>
+      )}
+
+      {/*
+       * Keep the original catalogue workspace
+       * mounted to preserve product editor state
+       * and transaction recovery.
+       */}
+
+      <DesktopProductsCore
+        api={api}
+        staff={staff}
+      />
     </section>
+  );
+}
+
+export function DesktopInventory(props: Props) {
+  return (
+    <DesktopInventoryCore
+      {...props}
+    />
   );
 }
