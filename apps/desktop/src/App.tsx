@@ -28,7 +28,7 @@ import {
 
 import {
   DesktopWorkspace,
-} from "./DesktopWorkspace";
+} from "./DesktopWorkspaceCore";
 
 /* =========================================================
    GOLDEN ROSE PERFUME — DESKTOP APPLICATION

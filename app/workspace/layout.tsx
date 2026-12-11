@@ -1,49 +1,26 @@
-import {
-  Suspense,
-  type ReactNode,
-} from 'react';
+import { Suspense, type ReactNode } from "react";
 
-import {
-  redirect,
-} from 'next/navigation';
+import { redirect } from "next/navigation";
 
-import {
-  getStaffAccess,
-} from '@/src/lib/golden-rose/staff';
+import { getStaffAccess } from "@/src/lib/golden-rose/staff";
 
-import {
-  delegatedNavigation,
-} from '@/src/domain/workspace-delegation';
+import { delegatedNavigation } from "@/src/domain/workspace-delegation";
 
-import {
-  WorkspaceShell,
-} from '@/src/components/workspace/workspace-shell';
+import { WorkspaceShell } from "@/src/components/workspace/workspace-shell";
 
-import {
-  WorkspaceNavigationAccess,
-} from '@/src/components/workspace/workspace-navigation';
+import { WorkspaceNavigationAccess } from "@/src/components/workspace/workspace-navigation-core";
 
-import {
-  FloatingCalculator,
-} from '@/src/components/workspace/floating-calculator';
+import { FloatingCalculator } from "@/src/components/workspace/floating-calculator";
 
-import {
-  OwnerWholesaleFinancePanel,
-} from '@/src/components/workspace/wholesale-finance-panel';
+import { OwnerWholesaleFinancePanel } from "@/src/components/workspace/wholesale-finance-panel";
 
-import {
-  StaffAccessUnavailable,
-} from '@/src/components/workspace/access-unavailable';
+import { StaffAccessUnavailable } from "@/src/components/workspace/access-unavailable";
 
-import {
-  SignedInToast,
-} from '@/src/components/auth-toast';
+import { SignedInToast } from "@/src/components/auth-toast";
 
-import {
-  loadMyPermissions,
-} from './permissions/actions';
+import { loadMyPermissions } from "./permissions/actions";
 
-import './page.css';
+import "./page.css";
 
 /* =========================================================
    GOLDEN ROSE PERFUME
@@ -61,24 +38,16 @@ interface WorkspaceLayoutProps {
    Cache Components and runtime session checks.
    ========================================================= */
 
-export default function WorkspaceLayout({
-  children,
-}: WorkspaceLayoutProps) {
+export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   return (
     <Suspense
       fallback={
-        <p
-          className="container page-spacing"
-
-          role="status"
-        >
+        <p className="container page-spacing" role="status">
           Verifying staff access…
         </p>
       }
     >
-      <AuthenticatedWorkspace>
-        {children}
-      </AuthenticatedWorkspace>
+      <AuthenticatedWorkspace>{children}</AuthenticatedWorkspace>
     </Suspense>
   );
 }
@@ -87,11 +56,8 @@ export default function WorkspaceLayout({
    AUTHENTICATED WORKSPACE
    ========================================================= */
 
-async function AuthenticatedWorkspace({
-  children,
-}: WorkspaceLayoutProps) {
-  const staff =
-    await getStaffAccess();
+async function AuthenticatedWorkspace({ children }: WorkspaceLayoutProps) {
+  const staff = await getStaffAccess();
 
   /* =======================================================
      AUTHENTICATION AND SESSION SECURITY
@@ -101,37 +67,21 @@ async function AuthenticatedWorkspace({
      existing employee login redirects.
      ======================================================= */
 
-  if ('reason' in staff) {
-    if (
-      staff.reason === 'unavailable'
-    ) {
-      return (
-        <StaffAccessUnavailable />
-      );
+  if ("reason" in staff) {
+    if (staff.reason === "unavailable") {
+      return <StaffAccessUnavailable />;
     }
 
-    if (
-      staff.reason === 'password'
-    ) {
-      redirect(
-        '/staff/change-password',
-      );
+    if (staff.reason === "password") {
+      redirect("/staff/change-password");
     }
 
-    redirect(
-      '/staff/login?reason=' +
-      staff.reason,
-    );
+    redirect("/staff/login?reason=" + staff.reason);
   }
 
-  const {
-    role,
-    displayName,
-    userId,
-  } = staff;
+  const { role, displayName, userId } = staff;
 
-  const isOwner =
-    role === 'owner';
+  const isOwner = role === "owner";
 
   /* =======================================================
      EMPLOYEE-SPECIFIC PERMISSIONS
@@ -143,21 +93,17 @@ async function AuthenticatedWorkspace({
      requires a verified permission response.
      ======================================================= */
 
-  const access =
-    await loadMyPermissions();
+  const access = await loadMyPermissions();
 
-  const additionalModules =
-    delegatedNavigation(
-      {
-        userId,
+  const additionalModules = delegatedNavigation(
+    {
+      userId,
 
-        role,
-      },
+      role,
+    },
 
-      access.ok
-        ? access.data
-        : null,
-    );
+    access.ok ? access.data : null,
+  );
 
   /* =======================================================
      BUSINESS WORKSPACE
@@ -183,20 +129,12 @@ async function AuthenticatedWorkspace({
      ======================================================= */
 
   return (
-    <WorkspaceNavigationAccess
-      modules={additionalModules}
-    >
-      <WorkspaceShell
-        staffRole={role}
-
-        displayName={displayName}
-      >
+    <WorkspaceNavigationAccess modules={additionalModules}>
+      <WorkspaceShell staffRole={role} displayName={displayName}>
         {/* Staff sign-in notification */}
 
         <Suspense fallback={null}>
-          <SignedInToast
-            destination="workspace"
-          />
+          <SignedInToast destination="workspace" />
         </Suspense>
 
         {/* Existing workspace page */}
@@ -207,9 +145,7 @@ async function AuthenticatedWorkspace({
 
         {isOwner && (
           <Suspense fallback={null}>
-            <OwnerWholesaleFinancePanel
-              key={userId}
-            />
+            <OwnerWholesaleFinancePanel key={userId} />
           </Suspense>
         )}
       </WorkspaceShell>
@@ -226,11 +162,7 @@ async function AuthenticatedWorkspace({
           Amara retains its existing launcher.
           ================================================= */}
 
-      <FloatingCalculator
-        key={userId}
-
-        staffId={userId}
-      />
+      <FloatingCalculator key={userId} staffId={userId} />
     </WorkspaceNavigationAccess>
   );
 }
