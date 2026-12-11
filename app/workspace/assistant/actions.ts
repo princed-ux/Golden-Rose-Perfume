@@ -1,4 +1,3 @@
-
 'use server';
 
 import {
@@ -13,6 +12,11 @@ export type AmaraScope =
   | 'general'
   | 'finance'
   | 'inventory';
+
+export type AmaraHistoryTurn = {
+  question: string;
+  answer: string;
+};
 
 export type AmaraAnswer = {
   ok: true;
@@ -42,6 +46,12 @@ const PERIODS = new Set([
   365,
 ]);
 
+const MAX_QUESTION_LENGTH = 1200;
+const MAX_HISTORY_TURNS = 3;
+const MAX_HISTORY_QUESTION_LENGTH = 300;
+const MAX_HISTORY_ANSWER_LENGTH = 700;
+const MAX_REQUEST_BYTES = 8192;
+
 function failure(
   message: string,
 ): AmaraResult {
@@ -62,18 +72,78 @@ function record(
 }
 
 /* =====================================================
+   GOLDEN ROSE — CONVERSATION CONTEXT
+
+   Conversation history is untrusted dialogue.
+
+   Previous answers must never replace current
+   verified business reports.
+
+   These limits match the deployed Amara
+   Edge Function conversation contract.
+===================================================== */
+
+function validateHistory(
+  value: unknown,
+): AmaraHistoryTurn[] {
+  if (value === undefined) {
+    return [];
+  }
+
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_HISTORY_TURNS
+  ) {
+    throw new Error(
+      'Invalid conversation history.',
+    );
+  }
+
+  return value.map(turn => {
+    if (
+      !record(turn) ||
+      typeof turn.question !== 'string' ||
+      typeof turn.answer !== 'string' ||
+      !turn.question.trim() ||
+      !turn.answer.trim() ||
+      turn.question.length >
+        MAX_HISTORY_QUESTION_LENGTH ||
+      turn.answer.length >
+        MAX_HISTORY_ANSWER_LENGTH
+    ) {
+      throw new Error(
+        'Invalid conversation turn.',
+      );
+    }
+
+    return {
+      question: turn.question.trim(),
+      answer: turn.answer.trim(),
+    };
+  });
+}
+
+/* =====================================================
    GOLDEN ROSE — LIVE OWNER AMARA
 
    Authentication and permission checks are repeated
-   server-side. No privileged keys or staff access
-   tokens are returned to the browser.
+   server-side.
+
+   No privileged keys or staff access tokens are
+   returned to the browser.
+
+   Amara retains bounded contextual follow-ups,
+   while retrieving current authorized business
+   reports for every request.
 ===================================================== */
 
 export async function askOwnerAmara(
   input: unknown,
 ): Promise<AmaraResult> {
   if (!record(input)) {
-    return failure('Invalid assistant request.');
+    return failure(
+      'Invalid assistant request.',
+    );
   }
 
   const question =
@@ -84,7 +154,10 @@ export async function askOwnerAmara(
   const scope = input.scope;
   const days = input.days;
 
-  if (!question || question.length > 1200) {
+  if (
+    !question ||
+    question.length > MAX_QUESTION_LENGTH
+  ) {
     return failure(
       'Enter a question of up to 1,200 characters.',
     );
@@ -108,8 +181,41 @@ export async function askOwnerAmara(
     );
   }
 
+  let history: AmaraHistoryTurn[];
+
   try {
-    const staff = await getStaffAccess();
+    history = validateHistory(
+      input.history,
+    );
+  } catch {
+    return failure(
+      'Invalid conversation history. Start a new conversation.',
+    );
+  }
+
+  const payload = JSON.stringify({
+    question,
+    scope,
+    days,
+    history,
+  });
+
+  const requestBytes =
+    new TextEncoder().encode(
+      payload,
+    ).length;
+
+  if (
+    requestBytes > MAX_REQUEST_BYTES
+  ) {
+    return failure(
+      'Conversation context is too large. Start a new conversation.',
+    );
+  }
+
+  try {
+    const staff =
+      await getStaffAccess();
 
     if ('reason' in staff) {
       return failure(
@@ -142,31 +248,33 @@ export async function askOwnerAmara(
           Authorization:
             `Bearer ${staff.token}`,
 
-          apikey: publishableKey,
+          apikey:
+            publishableKey,
 
-          Accept: 'application/json',
+          Accept:
+            'application/json',
 
           'Content-Type':
             'application/json',
         },
 
-        body: JSON.stringify({
-          question,
-          scope,
-          days,
-        }),
+        body: payload,
 
         cache: 'no-store',
 
         redirect: 'error',
 
         signal:
-          AbortSignal.timeout(35_000),
+          AbortSignal.timeout(
+            35_000,
+          ),
       },
     );
 
     const data: unknown =
-      await response.json().catch(() => null);
+      await response
+        .json()
+        .catch(() => null);
 
     if (response.status === 401) {
       return failure(
@@ -189,13 +297,43 @@ export async function askOwnerAmara(
     if (!response.ok) {
       if (
         record(data) &&
-        typeof data.error === 'string' &&
-        data.error ===
-          'Live Amara is not enabled. Ask the owner to configure the AI service.'
+        typeof data.error === 'string'
       ) {
-        return failure(
-          'Live Amara has not been enabled in the server configuration.',
-        );
+        if (
+          data.error ===
+          'Live Amara is not enabled. Ask the owner to configure the AI service.'
+        ) {
+          return failure(
+            'Live Amara has not been enabled in the server configuration.',
+          );
+        }
+
+        if (
+          data.error ===
+          'Amara is temporarily rate limited.'
+        ) {
+          return failure(
+            'Amara is temporarily rate limited. Try again shortly.',
+          );
+        }
+
+        if (
+          data.error ===
+          'Your financial report could not be verified.'
+        ) {
+          return failure(
+            'Your financial report could not be verified. No financial figures have been generated.',
+          );
+        }
+
+        if (
+          data.error ===
+          'Your inventory report could not be verified.'
+        ) {
+          return failure(
+            'Your inventory report could not be verified. No inventory figures have been generated.',
+          );
+        }
       }
 
       return failure(
@@ -210,6 +348,7 @@ export async function askOwnerAmara(
       !data.answer.trim() ||
       data.answer.length > 12000 ||
       typeof data.source !== 'string' ||
+      !data.source.trim() ||
       data.source.length > 1000 ||
       data.scope !== scope ||
       typeof data.asOf !== 'string' ||
@@ -222,6 +361,27 @@ export async function askOwnerAmara(
       );
     }
 
+    /*
+     * Reverify the owner before returning generated
+     * business information.
+     *
+     * An employee whose access changed during the
+     * request must not receive the resulting answer.
+     */
+
+    const current =
+      await getStaffAccess();
+
+    if (
+      'reason' in current ||
+      current.role !== 'owner' ||
+      current.userId !== staff.userId
+    ) {
+      return failure(
+        'Your owner session changed. Sign in again.',
+      );
+    }
+
     return {
       ok: true,
 
@@ -229,7 +389,8 @@ export async function askOwnerAmara(
 
       source: data.source,
 
-      scope: scope as AmaraScope,
+      scope:
+        scope as AmaraScope,
 
       asOf: data.asOf,
     };
@@ -246,6 +407,11 @@ export async function askOwnerAmara(
         'Amara could not complete the request within the allowed time. Try a shorter question.',
       );
     }
+
+    /*
+     * Never expose internal errors, access tokens,
+     * provider credentials or confidential reports.
+     */
 
     return failure(
       'Unable to connect to live Amara. Try again.',
