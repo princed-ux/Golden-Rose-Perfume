@@ -1,134 +1,142 @@
 'use server';
 
 import {
-  getCustomer,
-} from '@/src/lib/customer/session';
-
-import {
-  createClient,
-} from '@/src/lib/supabase/server';
-
-import {
+  isRecord,
   ORDER_REFERENCE,
-  parseOrderPortal,
   type DeliveryResponse,
-  type OrderPortal,
 } from '@/src/domain/customer-order-portal';
 
+import {
+  loadOrderPortal,
+  confirmOrderDelivery,
+  type PortalResult,
+} from './actions';
+
+/* =========================================================
+   GOLDEN ROSE — ORDER PORTAL COMPATIBILITY SERVICE
+
+   Preserve the original customerOrderPortal export.
+
+   All authentication, authorization, timeout handling,
+   response validation and database operations are
+   performed by the authoritative actions.ts service.
+
+   Do not introduce a second independent implementation
+   of the same payment and order authorization logic.
+========================================================= */
+
 export type OrderPortalResult =
-  | {
-      ok: true;
-      order: OrderPortal;
-    }
-  | {
-      ok: false;
-      message: string;
-    };
+  PortalResult;
 
 type PortalInput = {
   viewer: string;
+
   reference: string;
+
   action: 'get' | 'delivery';
+
   revision?: number;
+
   response?: DeliveryResponse;
 };
+
+function failure(
+  message: string,
+): OrderPortalResult {
+  return {
+    ok: false,
+
+    message,
+  };
+}
+
+/* =========================================================
+   COMPATIBILITY ENTRY POINT
+========================================================= */
 
 export async function customerOrderPortal(
   input: PortalInput,
 ): Promise<OrderPortalResult> {
   if (
-    !input ||
-    typeof input !== 'object' ||
+    !isRecord(input) ||
+
     typeof input.viewer !== 'string' ||
+
+    !input.viewer.trim() ||
+
     typeof input.reference !== 'string' ||
-    !ORDER_REFERENCE.test(input.reference) ||
-    !['get', 'delivery'].includes(input.action)
+
+    !ORDER_REFERENCE.test(
+      input.reference,
+    ) ||
+
+    (
+      input.action !== 'get' &&
+
+      input.action !== 'delivery'
+    )
   ) {
-    return {
-      ok: false,
-      message: 'Invalid order request.',
-    };
-  }
-
-  const payload: Record<string, unknown> = {};
-
-  if (input.action === 'delivery') {
-    if (
-      typeof input.revision !== 'number' ||
-      !Number.isSafeInteger(input.revision) ||
-      input.revision < 1 ||
-      (
-        input.response !== 'confirmed' &&
-        input.response !== 'needs_help'
-      )
-    ) {
-      return {
-        ok: false,
-        message: 'Refresh the order before responding.',
-      };
-    }
-
-    payload.revision = input.revision;
-    payload.response = input.response;
-  }
-
-  try {
-    const customer = await getCustomer();
-
-    if (
-      !customer ||
-      customer.id !== input.viewer
-    ) {
-      return {
-        ok: false,
-        message:
-          'Sign in with the account associated with this order.',
-      };
-    }
-
-    const client = await createClient();
-
-    const {
-      data,
-      error,
-    } = await client.rpc(
-      'gr_customer_order_portal',
-      {
-        p_reference: input.reference,
-        p_action: input.action,
-        p_payload: payload,
-      },
-    ).abortSignal(
-      AbortSignal.timeout(15000),
+    return failure(
+      'Invalid order request.',
     );
-
-    if (error) {
-      return {
-        ok: false,
-
-        message:
-          error.code === '42501'
-            ? 'This order is not available to your account.'
-            : error.code === '22023'
-              ? 'The order has changed. Refresh before continuing.'
-              : 'Golden Rose could not confirm this request. Please try again.',
-      };
-    }
-
-    return {
-      ok: true,
-
-      order: parseOrderPortal(
-        data,
-        input.reference,
-      ),
-    };
-
-  } catch {
-    return {
-      ok: false,
-      message:
-        'Unable to retrieve your latest order details. Please try again.',
-    };
   }
+
+  /*
+   * Read operations use the same authenticated
+   * service as the current customer order panel.
+   */
+
+  if (input.action === 'get') {
+    return loadOrderPortal(
+      input.viewer,
+
+      input.reference,
+    );
+  }
+
+  /*
+   * Delivery responses must apply to an explicit
+   * order revision.
+   */
+
+  const revision =
+    input.revision;
+
+  const response =
+    input.response;
+
+  if (
+    typeof revision !== 'number' ||
+
+    !Number.isSafeInteger(revision) ||
+
+    revision < 1 ||
+
+    (
+      response !== 'confirmed' &&
+
+      response !== 'needs_help'
+    )
+  ) {
+    return failure(
+      'Refresh the order before submitting your delivery response.',
+    );
+  }
+
+  /*
+   * Delegate the mutation to the canonical action.
+   *
+   * The underlying database verifies customer identity,
+   * order ownership, current order state and revision.
+   */
+
+  return confirmOrderDelivery(
+    input.viewer,
+
+    input.reference,
+
+    revision,
+
+    response,
+  );
 }

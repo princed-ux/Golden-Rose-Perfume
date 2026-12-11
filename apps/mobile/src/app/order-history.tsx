@@ -1,4 +1,8 @@
-import { useRef, useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   Pressable,
@@ -7,7 +11,10 @@ import {
   View,
 } from 'react-native';
 
-import { useRouter } from 'expo-router';
+import {
+  useLocalSearchParams,
+  useRouter,
+} from 'expo-router';
 
 import {
   useInfiniteQuery,
@@ -16,6 +23,7 @@ import {
 
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -27,6 +35,7 @@ import {
   Truck,
   PackageCheck,
   RefreshCw,
+  Banknote,
 } from 'lucide-react-native';
 
 import {
@@ -42,6 +51,10 @@ import {
 import {
   WhatsAppIcon,
 } from '../components/whatsapp-icon';
+
+import {
+  CustomerOrderPortal,
+} from '../components/customer-order-portal';
 
 import {
   useCustomerSession,
@@ -63,6 +76,14 @@ import {
 } from '../lib/customer-order-tracking';
 
 import {
+  loadSupportContact,
+} from '../lib/customer-order-portal';
+
+import {
+  ORDER_REFERENCE,
+} from '../lib/order-portal-contract';
+
+import {
   colors,
   formatPrice,
   usePalette,
@@ -71,6 +92,27 @@ import {
 
 /* =====================================================
    GOLDEN ROSE — CUSTOMER ORDER CENTRE
+
+   Existing functionality retained:
+   - Customer-specific order history
+   - Expandable order cards
+   - Original order information
+   - Product sizes and SKU references
+   - Live tracking timeline
+   - Linked invoice details
+   - Verified payment information
+   - Actual POS receipt references
+   - Pagination and status filters
+   - WhatsApp assistance
+   - Responsive seasonal styling
+
+   Additional functionality:
+   - Direct order notification navigation
+   - Approved order portal
+   - Owner-configured bank instructions
+   - Delivery confirmation
+   - Human assistance escalation
+   - Dedicated support contact selection
 ===================================================== */
 
 const dateFormatter = new Intl.DateTimeFormat(
@@ -90,8 +132,23 @@ function displayDate(value: string) {
     : 'Date unavailable';
 }
 
+function validReference(
+  value: unknown,
+): value is string {
+  return (
+    typeof value === 'string' &&
+    ORDER_REFERENCE.test(value)
+  );
+}
+
 /* =====================================================
    INVOICE, PAYMENT AND TRACKING DETAILS
+
+   Retain the original detailed tracking presentation.
+
+   The payment portal is separate from this historical
+   view so that transfer instructions are always obtained
+   through the current authorized order service.
 ===================================================== */
 
 function TrackingPanel({
@@ -102,7 +159,9 @@ function TrackingPanel({
   reference: string;
 }) {
   const palette = usePalette();
+
   const ui = useUI();
+
   const styles = useThemedStyles(baseStyles);
 
   const tracking =
@@ -137,6 +196,7 @@ function TrackingPanel({
   }
 
   const order = tracking.data;
+
   const invoice = order.invoice;
 
   const StatusIcon =
@@ -181,6 +241,9 @@ function TrackingPanel({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Refresh order tracking"
+          accessibilityState={{
+            disabled: tracking.isRefetching,
+          }}
           disabled={tracking.isRefetching}
           onPress={() => {
             void tracking.refetch();
@@ -198,6 +261,8 @@ function TrackingPanel({
         <Text style={ui.small}>
           The latest update could not be retrieved.
           Displaying the last available information.
+          Open the order portal to verify current
+          payment instructions before making a transfer.
         </Text>
       ) : null}
 
@@ -395,6 +460,7 @@ type OrderCardProps = {
   order: OrderHistoryItem;
   expanded: boolean;
   onToggle: () => void;
+  onOpenPortal: () => void;
   onContact: () => void;
   contacting: boolean;
   contactDisabled: boolean;
@@ -405,12 +471,15 @@ function OrderCard({
   order,
   expanded,
   onToggle,
+  onOpenPortal,
   onContact,
   contacting,
   contactDisabled,
 }: OrderCardProps) {
   const palette = usePalette();
+
   const ui = useUI();
+
   const styles = useThemedStyles(baseStyles);
 
   const statusColor =
@@ -484,7 +553,9 @@ function OrderCard({
           </Text>
 
           <Text style={ui.small}>
-            {order.status === 'confirmed' ? 'Reviewed product subtotal' : 'Requested product subtotal'}
+            {order.status === 'confirmed'
+              ? 'Reviewed product subtotal'
+              : 'Requested product subtotal'}
           </Text>
         </View>
 
@@ -501,6 +572,55 @@ function OrderCard({
           {orderStatusDescription(order.status)}
         </Text>
       ) : null}
+
+      {/* NEW CUSTOMER ORDER PORTAL */}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          `Open latest order details for ${order.reference}`
+        }
+        onPress={onOpenPortal}
+        style={({ pressed }) => [
+          styles.portalButton,
+          pressed && { opacity: 0.75 },
+        ]}
+      >
+        <View style={styles.portalIcon}>
+          {order.status === 'confirmed' ? (
+            <Banknote
+              size={23}
+              color={palette.goldDark}
+            />
+          ) : (
+            <FileText
+              size={23}
+              color={palette.goldDark}
+            />
+          )}
+        </View>
+
+        <View style={styles.identity}>
+          <Text style={styles.portalTitle}>
+            {order.status === 'confirmed'
+              ? 'Payment and delivery details'
+              : 'Open latest order details'}
+          </Text>
+
+          <Text style={ui.small}>
+            {order.status === 'cancelled'
+              ? 'View the recorded order status.'
+              : 'Approved products, invoice and order assistance.'}
+          </Text>
+        </View>
+
+        <ArrowRight
+          size={20}
+          color={palette.goldDark}
+        />
+      </Pressable>
+
+      {/* ORIGINAL EXPANDABLE TRACKING CARD */}
 
       <Pressable
         accessibilityRole="button"
@@ -535,7 +655,9 @@ function OrderCard({
           />
 
           <Text style={ui.sectionTitle}>
-            {order.status === 'confirmed' ? 'Confirmed products' : 'Requested products'}
+            {order.status === 'confirmed'
+              ? 'Confirmed products'
+              : 'Requested products'}
           </Text>
 
           {order.items.map(item => (
@@ -594,12 +716,23 @@ function OrderCard({
             {' '}
             {displayDate(order.updatedAt)}
           </Text>
+
+          <Text style={ui.small}>
+            Open the latest order details to confirm
+            changes, retrieve current payment instructions
+            or request delivery assistance.
+          </Text>
         </>
       ) : null}
+
+      {/* ORIGINAL HUMAN SUPPORT ACTION */}
 
       {order.status !== 'cancelled' ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{
+            disabled: contactDisabled,
+          }}
           disabled={contactDisabled}
           onPress={onContact}
           style={[
@@ -622,15 +755,35 @@ function OrderCard({
 
 /* =====================================================
    CUSTOMER ORDER HISTORY
+
+   Keep the history state when navigating into an order.
+
+   Direct notification references are not restricted
+   to orders that happen to be loaded on the first
+   history page.
+
+   The server independently verifies ownership.
 ===================================================== */
+
+type CustomerOrderHistoryProps = {
+  viewer: string;
+  selectedReference: string | null;
+  onOpenPortal: (reference: string) => void;
+  onClosePortal: () => void;
+};
 
 function CustomerOrderHistory({
   viewer,
-}: {
-  viewer: string;
-}) {
+  selectedReference,
+  onOpenPortal,
+  onClosePortal,
+}: CustomerOrderHistoryProps) {
   const ui = useUI();
+
+  const palette = usePalette();
+
   const styles = useThemedStyles(baseStyles);
+
   const cache = useQueryClient();
 
   const [expanded, setExpanded] =
@@ -643,18 +796,42 @@ function CustomerOrderHistory({
 
   const contactingLock = useRef(false);
 
+  const contactController =
+    useRef<AbortController | null>(null);
+
+  const mounted = useRef(true);
+
   const [filter, setFilter] = useState<
     'all' | 'active' | 'confirmed' | 'cancelled'
   >('all');
 
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+
+      contactController.current?.abort();
+
+      contactController.current = null;
+
+      contactingLock.current = false;
+    };
+  }, []);
+
   const history = useInfiniteQuery({
     queryKey: orderHistoryKey(viewer),
+
+    enabled: selectedReference === null,
 
     initialPageParam: 0,
 
     staleTime: 15_000,
 
-    refetchInterval: 30_000,
+    refetchInterval:
+      selectedReference ? false : 30_000,
+
+    refetchIntervalInBackground: false,
 
     retry: 1,
 
@@ -698,11 +875,27 @@ function CustomerOrderHistory({
   });
 
   const filters = [
-    { id: 'all', label: 'All' },
-    { id: 'active', label: 'Pending' },
-    { id: 'confirmed', label: 'Confirmed' },
-    { id: 'cancelled', label: 'Cancelled' },
+    {
+      id: 'all',
+      label: 'All',
+    },
+    {
+      id: 'active',
+      label: 'Pending',
+    },
+    {
+      id: 'confirmed',
+      label: 'Confirmed',
+    },
+    {
+      id: 'cancelled',
+      label: 'Cancelled',
+    },
   ] as const;
+
+  /* ===================================================
+     REFRESH ALL ORDER-RELATED PROJECTIONS
+  =================================================== */
 
   async function refresh() {
     await Promise.all([
@@ -714,20 +907,44 @@ function CustomerOrderHistory({
           'tracking',
         ],
       }),
+
+      cache.invalidateQueries({
+        queryKey: [
+          ...orderHistoryKey(viewer),
+          'portal',
+        ],
+      }),
     ]);
   }
+
+  /* ===================================================
+     HUMAN SUPPORT CONTACT
+
+     Prefer the owner-configured support number.
+
+     Use the primary ordering number only when no
+     dedicated support contact is available.
+  =================================================== */
 
   async function contactOrder(
     order: OrderHistoryItem,
   ) {
-    if (contactingLock.current) return;
+    if (
+      contactingLock.current ||
+      order.status === 'cancelled'
+    ) {
+      return;
+    }
 
     contactingLock.current = true;
 
     setError('');
+
     setContacting(order.reference);
 
     const controller = new AbortController();
+
+    contactController.current = controller;
 
     const timeout = setTimeout(
       () => controller.abort(),
@@ -737,15 +954,24 @@ function CustomerOrderHistory({
     try {
       await assertOrderIdentity(viewer);
 
-      const number = await getOrderingNumber(
+      const support = await loadSupportContact(
         controller.signal,
       );
 
+      const number =
+        support ??
+        await getOrderingNumber(
+          controller.signal,
+        );
+
       await assertOrderIdentity(viewer);
 
-      if (controller.signal.aborted) {
+      if (
+        controller.signal.aborted ||
+        !mounted.current
+      ) {
         throw new Error(
-          'Connection timed out.',
+          'Connection timed out or was cancelled.',
         );
       }
 
@@ -762,20 +988,130 @@ function CustomerOrderHistory({
           'Please help me with the latest order information.',
         ].join('\n\n'),
       );
+
     } catch (issue) {
-      setError(
-        issue instanceof Error
-          ? issue.message
-          : 'Unable to contact the store.',
-      );
+      if (mounted.current) {
+        setError(
+          issue instanceof Error
+            ? issue.message
+            : 'Unable to contact the store.',
+        );
+      }
     } finally {
       clearTimeout(timeout);
 
+      if (
+        contactController.current === controller
+      ) {
+        contactController.current = null;
+      }
+
       contactingLock.current = false;
 
-      setContacting(null);
+      if (mounted.current) {
+        setContacting(null);
+      }
     }
   }
+
+  /* ===================================================
+     OPEN THE AUTHORITATIVE ORDER PORTAL
+  =================================================== */
+
+  function openPortal(reference: string) {
+    if (!validReference(reference)) {
+      setError(
+        'This order reference could not be verified.',
+      );
+
+      return;
+    }
+
+    /*
+     * Do not leave an unfinished WhatsApp navigation
+     * running while opening another order.
+     */
+
+    contactController.current?.abort();
+
+    setError('');
+
+    onOpenPortal(reference);
+  }
+
+  function closePortal() {
+    onClosePortal();
+
+    /*
+     * The history query becomes enabled again after
+     * the route parameter changes.
+     */
+
+    void cache.invalidateQueries({
+      queryKey: orderHistoryKey(viewer),
+    });
+  }
+
+  /* ===================================================
+     ORDER DETAIL MODE
+
+     The customer's previous filter, loaded pages and
+     expanded history card remain in component state.
+  =================================================== */
+
+  if (
+    selectedReference &&
+    validReference(selectedReference)
+  ) {
+    return (
+      <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Return to order history"
+          onPress={closePortal}
+          style={styles.backButton}
+        >
+          <ArrowLeft
+            size={20}
+            color={palette.goldDark}
+          />
+
+          <Text style={styles.detailsLabel}>
+            Back to my orders
+          </Text>
+        </Pressable>
+
+        <View style={ui.panel}>
+          <Text style={ui.sectionTitle}>
+            Order details
+          </Text>
+
+          <Text
+            style={styles.reference}
+            selectable
+          >
+            {selectedReference}
+          </Text>
+
+          <Text style={ui.muted}>
+            View the latest information verified by
+            Golden Rose. Payment status changes only
+            after the store confirms receipt.
+          </Text>
+        </View>
+
+        <CustomerOrderPortal
+          key={`${viewer}:${selectedReference}`}
+          viewer={viewer}
+          reference={selectedReference}
+        />
+      </>
+    );
+  }
+
+  /* ===================================================
+     ORIGINAL HISTORY MODE
+  =================================================== */
 
   return (
     <>
@@ -787,6 +1123,12 @@ function CustomerOrderHistory({
         <Text style={ui.muted}>
           Follow your reviewed products, final invoices,
           verified bank transfers and delivery progress.
+        </Text>
+
+        <Text style={ui.small}>
+          You can now receive updated payment and delivery
+          information without waiting for a separate
+          WhatsApp message.
         </Text>
 
         <View
@@ -862,6 +1204,22 @@ function CustomerOrderHistory({
               : 'Refresh orders'}
           </Button>
 
+          {history.isRefetchError &&
+          records.length > 0 ? (
+            <View style={styles.warningPanel}>
+              <Text style={ui.muted}>
+                The latest order history could not be
+                retrieved. Previously loaded orders
+                remain visible.
+              </Text>
+
+              <Text style={ui.small}>
+                Open an individual order to verify
+                its current invoice and payment information.
+              </Text>
+            </View>
+          ) : null}
+
           {filtered.length === 0 ? (
             <View style={ui.panel}>
               <Text style={ui.sectionTitle}>
@@ -892,6 +1250,9 @@ function CustomerOrderHistory({
                       : order.reference,
                   )
                 }
+                onOpenPortal={() => {
+                  openPortal(order.reference);
+                }}
                 onContact={() => {
                   void contactOrder(order);
                 }}
@@ -939,18 +1300,67 @@ function CustomerOrderHistory({
 
 /* =====================================================
    SCREEN ENTRY
+
+   Supported route:
+   /order-history
+
+   Supported notification destination:
+   /order-history?reference=GR-WA-0000001
+
+   An order reference is a navigation identifier,
+   not an authorization credential.
 ===================================================== */
 
 export default function OrderHistoryScreen() {
   const router = useRouter();
+
   const customer = useCustomerSession();
 
+  const params = useLocalSearchParams<{
+    reference?: string;
+  }>();
+
   const ui = useUI();
+
   const palette = usePalette();
 
   const styles = useThemedStyles(baseStyles);
 
+  const reference = validReference(
+    params.reference,
+  )
+    ? params.reference
+    : null;
+
+  const invalidReference =
+    params.reference !== undefined &&
+    params.reference !== '' &&
+    !validReference(params.reference);
+
+  function openOrder(
+    nextReference: string,
+  ) {
+    if (!validReference(nextReference)) {
+      return;
+    }
+
+    router.setParams({
+      reference: nextReference,
+    });
+  }
+
+  function closeOrder() {
+    router.setParams({
+      reference: '',
+    });
+  }
+
   function goBack() {
+    if (reference) {
+      closeOrder();
+      return;
+    }
+
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -960,8 +1370,16 @@ export default function OrderHistoryScreen() {
 
   return (
     <Screen
-      title="My order requests"
-      subtitle="Track your Golden Rose purchases"
+      title={
+        reference
+          ? 'Order details'
+          : 'My order requests'
+      }
+      subtitle={
+        reference
+          ? 'Your latest Golden Rose order information'
+          : 'Track your Golden Rose purchases'
+      }
     >
       <Pressable
         accessibilityRole="button"
@@ -974,9 +1392,27 @@ export default function OrderHistoryScreen() {
         />
 
         <Text style={styles.detailsLabel}>
-          Back to account
+          {reference
+            ? 'Back to orders'
+            : 'Back to account'}
         </Text>
       </Pressable>
+
+      {invalidReference ? (
+        <View style={styles.warningPanel}>
+          <Text style={ui.error}>
+            The order reference in this link is invalid.
+            You can select your order from the history below.
+          </Text>
+
+          <Button
+            secondary
+            onPress={closeOrder}
+          >
+            Dismiss invalid link
+          </Button>
+        </View>
+      ) : null}
 
       {!customer.ready ? (
         <Loading />
@@ -984,6 +1420,9 @@ export default function OrderHistoryScreen() {
         <CustomerOrderHistory
           key={customer.user.id}
           viewer={customer.user.id}
+          selectedReference={reference}
+          onOpenPortal={openOrder}
+          onClosePortal={closeOrder}
         />
       ) : (
         <View style={ui.panel}>
@@ -995,6 +1434,19 @@ export default function OrderHistoryScreen() {
             Your personal order history is
             available through your own account.
           </Text>
+
+          {reference ? (
+            <Text style={ui.small}>
+              Sign in using the same customer account
+              associated with this order.
+            </Text>
+          ) : null}
+
+          {customer.error ? (
+            <Text style={ui.error}>
+              {customer.error}
+            </Text>
+          ) : null}
 
           <Button
             onPress={() =>
@@ -1016,6 +1468,9 @@ export default function OrderHistoryScreen() {
 
 /* =====================================================
    RESPONSIVE THEMED STYLES
+
+   Retains the existing order history style registry
+   and adds the new portal navigation surfaces.
 ===================================================== */
 
 const baseStyles = StyleSheet.create({
@@ -1166,6 +1621,35 @@ const baseStyles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  portalButton: {
+    minHeight: 78,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.goldLight,
+    backgroundColor: colors.cream,
+  },
+
+  portalIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+
+  portalTitle: {
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+
   detailsButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1236,8 +1720,8 @@ const baseStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    borderRadius: 20,
     minHeight: 42,
+    borderRadius: 20,
     paddingHorizontal: 15,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1256,6 +1740,15 @@ const baseStyles = StyleSheet.create({
   selectedFilterText: {
     color: colors.goldDark,
     fontWeight: '700',
+  },
+
+  warningPanel: {
+    gap: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cream,
+    borderRadius: 14,
+    padding: 14,
   },
 
   backButton: {
