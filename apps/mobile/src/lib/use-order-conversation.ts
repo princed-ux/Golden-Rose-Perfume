@@ -39,13 +39,20 @@ function mergeMessages(
 
   for (const group of groups) {
     for (const message of group) {
-      messages.set(message.id, message);
+      messages.set(
+        message.id,
+        message,
+      );
     }
   }
 
-  return Array.from(messages.values()).sort(
+  return Array.from(
+    messages.values(),
+  ).sort(
     (a, b) =>
-      a.created_at.localeCompare(b.created_at) ||
+      a.created_at.localeCompare(
+        b.created_at,
+      ) ||
       a.id.localeCompare(b.id),
   );
 }
@@ -55,9 +62,23 @@ function mergeMessages(
 
    Shared by web, desktop and mobile.
 
-   Requests are scoped to the signed-in account and
-   order reference. Callers mount this controller with
-   a key containing both identities.
+   Requests are scoped to the signed-in account
+   and the current customer order reference.
+
+   Callers mount this controller with a key
+   containing both identities.
+
+   Responsibilities:
+   - Authenticated conversation retrieval
+   - Automatic message refresh
+   - Earlier message pagination
+   - Read receipt reconciliation
+   - Idempotent message submission
+   - Private payment evidence
+   - Owner evidence review
+   - Authorized receipt retrieval
+   - Stale response protection
+   - Component lifecycle cleanup
 ===================================================== */
 
 export function useOrderConversation(
@@ -67,10 +88,14 @@ export function useOrderConversation(
   enabled = true,
 ) {
   const [thread, setThread] =
-    useState<ConversationThread | null>(null);
+    useState<ConversationThread | null>(
+      null,
+    );
 
   const [archive, setArchive] =
-    useState<ConversationMessage[]>([]);
+    useState<ConversationMessage[]>(
+      [],
+    );
 
   const [olderCursor, setOlderCursor] =
     useState<string | null | undefined>(
@@ -87,22 +112,37 @@ export function useOrderConversation(
     useState(false);
 
   const [pending, setPending] =
-    useState<PendingRequest | null>(null);
+    useState<PendingRequest | null>(
+      null,
+    );
 
   const pendingRef =
-    useRef<PendingRequest | null>(null);
+    useRef<PendingRequest | null>(
+      null,
+    );
 
-  const mounted = useRef(true);
+  const mounted =
+    useRef(true);
 
-  const lock = useRef(false);
+  const lock =
+    useRef(false);
 
-  const sequence = useRef(0);
+  const sequence =
+    useRef(0);
+
+  /* ===================================================
+     COMPONENT LIFECYCLE
+
+     Prevent an old request from updating a
+     conversation that has already been closed.
+  =================================================== */
 
   useEffect(() => {
     mounted.current = true;
 
     return () => {
       mounted.current = false;
+
       sequence.current += 1;
     };
   }, []);
@@ -120,18 +160,21 @@ export function useOrderConversation(
       return;
     }
 
-    const current = ++sequence.current;
+    const current =
+      ++sequence.current;
 
     try {
-      const result = await request(
-        'get',
-        reference,
-      );
+      const result =
+        await request(
+          'get',
+          reference,
+        );
 
-      const next = parseThread(
-        result,
-        reference,
-      );
+      const next =
+        parseThread(
+          result,
+          reference,
+        );
 
       if (
         !mounted.current ||
@@ -141,16 +184,20 @@ export function useOrderConversation(
       }
 
       setThread(next);
+
       setLoadError('');
 
       const latest =
-        next.messages[next.messages.length - 1];
+        next.messages[
+          next.messages.length - 1
+        ];
 
-      const hasUnread = next.messages.some(
-        message =>
-          message.sender !== role &&
-          message.read_at === null,
-      );
+      const hasUnread =
+        next.messages.some(
+          message =>
+            message.sender !== role &&
+            message.read_at === null,
+        );
 
       if (
         latest &&
@@ -159,22 +206,26 @@ export function useOrderConversation(
         current === sequence.current
       ) {
         /*
-         * Mark the conversation read only after
-         * its contents have been retrieved.
+         * Record read status only after the
+         * authorized conversation has loaded.
          */
 
         await request(
           'read',
           reference,
-          { id: latest.id },
+          {
+            id: latest.id,
+          },
         ).catch(() => {
           /*
            * A failed read marker must not discard
            * successfully retrieved messages.
-           * The next refresh can reconcile it.
+           *
+           * The next refresh reconciles it.
            */
         });
       }
+
     } catch (error) {
       if (
         !mounted.current ||
@@ -183,8 +234,16 @@ export function useOrderConversation(
         return;
       }
 
+      /*
+       * Do not continue presenting potentially
+       * stale private information when account
+       * access can no longer be verified.
+       */
+
       setThread(null);
+
       setArchive([]);
+
       setOlderCursor(undefined);
 
       setLoadError(
@@ -198,20 +257,43 @@ export function useOrderConversation(
     enabled,
   ]);
 
+  /* ===================================================
+     AUTOMATIC CONVERSATION SYNCHRONIZATION
+
+     Schedule the initial network refresh outside
+     the synchronous React effect execution.
+
+     This avoids the set-state-in-effect lint
+     violation without delaying the initial request
+     by the regular polling interval.
+
+     Both timers are cancelled during cleanup.
+  =================================================== */
+
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      return;
+    }
 
-    void refresh();
-
-    const interval = setInterval(
-      () => {
+    const initialRefresh =
+      setTimeout(() => {
         void refresh();
-      },
-      10000,
-    );
+      }, 0);
+
+    const interval =
+      setInterval(() => {
+        void refresh();
+      }, 10000);
 
     return () => {
+      clearTimeout(initialRefresh);
+
       clearInterval(interval);
+
+      /*
+       * Invalidate responses from the previous
+       * polling lifecycle.
+       */
 
       sequence.current += 1;
     };
@@ -234,30 +316,39 @@ export function useOrderConversation(
       !before ||
       !thread ||
       lock.current ||
-      !enabled
+      !enabled ||
+      !mounted.current
     ) {
       return;
     }
 
     lock.current = true;
+
     sequence.current += 1;
 
     setBusy(true);
+
     setOperationError('');
 
     try {
-      const result = await request(
-        'get',
-        reference,
-        { before },
-      );
+      const result =
+        await request(
+          'get',
+          reference,
+          {
+            before,
+          },
+        );
 
-      const page = parseThread(
-        result,
-        reference,
-      );
+      const page =
+        parseThread(
+          result,
+          reference,
+        );
 
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        return;
+      }
 
       setArchive(previous =>
         mergeMessages(
@@ -267,7 +358,9 @@ export function useOrderConversation(
         ),
       );
 
-      setOlderCursor(page.nextBefore);
+      setOlderCursor(
+        page.nextBefore,
+      );
 
     } catch (error) {
       if (mounted.current) {
@@ -275,6 +368,7 @@ export function useOrderConversation(
           describeError(error),
         );
       }
+
     } finally {
       lock.current = false;
 
@@ -286,6 +380,13 @@ export function useOrderConversation(
 
   /* ===================================================
      IDEMPOTENT MESSAGE AND EVIDENCE SUBMISSION
+
+     Keep the exact request identifier and payload
+     when a network failure leaves the outcome
+     uncertain.
+
+     Retrying must not produce duplicate messages
+     or duplicate payment evidence.
   =================================================== */
 
   async function execute(
@@ -300,29 +401,35 @@ export function useOrderConversation(
     }
 
     lock.current = true;
+
     sequence.current += 1;
 
-    pendingRef.current = draft;
+    pendingRef.current =
+      draft;
+
     setPending(draft);
 
     setBusy(true);
+
     setOperationError('');
 
     let confirmed = false;
 
     try {
-      const result = await request(
-        draft.action,
-        reference,
-        draft.payload,
-      );
+      const result =
+        await request(
+          draft.action,
+          reference,
+          draft.payload,
+        );
 
       requireAck(
         result,
         draft.id,
       );
 
-      pendingRef.current = null;
+      pendingRef.current =
+        null;
 
       if (mounted.current) {
         setPending(null);
@@ -332,18 +439,19 @@ export function useOrderConversation(
 
     } catch (error) {
       /*
-       * A definitive rejection permits the customer
-       * to correct their input.
+       * A definitive rejection permits the
+       * customer to correct their input.
        *
-       * An uncertain outcome retains the original
-       * request identifier and exact payload.
+       * An uncertain outcome retains the
+       * original identifier and exact payload.
        */
 
       if (
         error instanceof ConversationError &&
         error.definitive
       ) {
-        pendingRef.current = null;
+        pendingRef.current =
+          null;
 
         if (mounted.current) {
           setPending(null);
@@ -353,10 +461,13 @@ export function useOrderConversation(
       if (mounted.current) {
         setOperationError(
           pendingRef.current
+
             ? 'Delivery could not be confirmed. Retry the same submission to prevent duplicates.'
+
             : describeError(error),
         );
       }
+
     } finally {
       lock.current = false;
 
@@ -372,34 +483,59 @@ export function useOrderConversation(
     return confirmed;
   }
 
+  /* ===================================================
+     START A NEW SUBMISSION
+  =================================================== */
+
   async function submit(
     action: 'send' | 'evidence',
+
     id: string,
+
     payload: Record<string, unknown>,
   ): Promise<boolean> {
     if (
       pendingRef.current ||
-      lock.current
+      lock.current ||
+      !enabled ||
+      !mounted.current
     ) {
       return false;
     }
 
     return execute({
       action,
+
       id,
 
       payload: {
         ...payload,
+
         id,
       },
     });
   }
 
-  async function retry() {
+  /* ===================================================
+     RETRY AN UNCERTAIN SUBMISSION
+
+     Never generate a replacement identifier here.
+     The original database idempotency protection
+     must remain effective across retries.
+  =================================================== */
+
+  async function retry(): Promise<boolean> {
     const draft =
       pendingRef.current;
 
-    if (!draft) return false;
+    if (
+      !draft ||
+      lock.current ||
+      !enabled ||
+      !mounted.current
+    ) {
+      return false;
+    }
 
     return execute(draft);
   }
@@ -407,43 +543,58 @@ export function useOrderConversation(
   /* ===================================================
      OWNER EVIDENCE REVIEW
 
-     This does not record a payment or settle an invoice.
+     Reviewing a transfer receipt does not record
+     a payment, settle an invoice, alter inventory
+     or authorize fulfilment.
+
+     Actual payment confirmation remains the
+     responsibility of the existing billing system.
   =================================================== */
 
   async function review(
     id: string,
+
     expectedState: EvidenceState,
+
     state: 'reviewed' | 'clarification',
   ): Promise<boolean> {
     if (
       role !== 'owner' ||
       lock.current ||
       pendingRef.current ||
-      !enabled
+      !enabled ||
+      !mounted.current
     ) {
       return false;
     }
 
     lock.current = true;
+
     sequence.current += 1;
 
     setBusy(true);
+
     setOperationError('');
 
     let confirmed = false;
 
     try {
-      requireAck(
+      const result =
         await request(
           'review',
+
           reference,
+
           {
             id,
+
             expectedState,
+
             state,
           },
-        ),
-      );
+        );
+
+      requireAck(result);
 
       confirmed = true;
 
@@ -453,6 +604,7 @@ export function useOrderConversation(
           describeError(error),
         );
       }
+
     } finally {
       lock.current = false;
 
@@ -470,6 +622,13 @@ export function useOrderConversation(
 
   /* ===================================================
      AUTHORIZED PRIVATE RECEIPT RETRIEVAL
+
+     Receipt image data is retrieved only when
+     an authorized customer or owner explicitly
+     requests the attachment.
+
+     Receipt images are not embedded in the
+     normal conversation history response.
   =================================================== */
 
   async function readReceipt(
@@ -477,28 +636,39 @@ export function useOrderConversation(
   ) {
     if (
       lock.current ||
-      !enabled
+      !enabled ||
+      !mounted.current
     ) {
       return null;
     }
 
     lock.current = true;
 
+    sequence.current += 1;
+
     setBusy(true);
+
     setOperationError('');
 
     try {
-      const result = await request(
-        'receipt',
-        reference,
-        { id },
-      );
+      const result =
+        await request(
+          'receipt',
+
+          reference,
+
+          {
+            id,
+          },
+        );
 
       if (!mounted.current) {
         return null;
       }
 
-      return parseReceipt(result);
+      return parseReceipt(
+        result,
+      );
 
     } catch (error) {
       if (mounted.current) {
@@ -518,31 +688,57 @@ export function useOrderConversation(
     }
   }
 
-  const messages = thread
-    ? mergeMessages(
-        archive,
-        thread.messages,
-      )
-    : [];
+  /* ===================================================
+     MERGE CURRENT AND EARLIER MESSAGES
+
+     Latest message records take precedence over
+     older copies, including updated read markers
+     and evidence review states.
+  =================================================== */
+
+  const messages =
+    thread
+
+      ? mergeMessages(
+          archive,
+          thread.messages,
+        )
+
+      : [];
+
+  /* ===================================================
+     PUBLIC CONTROLLER CONTRACT
+
+     Preserve compatibility with the existing web,
+     desktop and native mobile conversation screens.
+  =================================================== */
 
   return {
     thread,
+
     messages,
 
-    hasOlder: Boolean(before),
+    hasOlder:
+      Boolean(before),
 
     loadError,
+
     operationError,
 
     busy,
+
     pending,
 
     refresh,
+
     loadOlder,
 
     submit,
+
     retry,
+
     review,
+
     readReceipt,
   };
 }

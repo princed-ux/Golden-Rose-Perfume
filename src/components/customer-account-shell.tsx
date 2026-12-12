@@ -5,6 +5,7 @@ import Link from 'next/link';
 
 import {
   ArrowRight,
+  Bell,
   Heart,
   House,
   Package,
@@ -51,6 +52,13 @@ const navigation = [
     mobileLabel: 'Orders',
     href: '/account/orders',
     Icon: Package,
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    mobileLabel: 'Updates',
+    href: '/account/notifications',
+    Icon: Bell,
   },
   {
     id: 'settings',
@@ -148,10 +156,10 @@ function MobileNavigation({
     <nav
       aria-label="Mobile customer account navigation"
       className="
-        grid grid-cols-3 gap-1.5
+        grid grid-cols-4 gap-1.5
         border-t border-[var(--gr-theme-border)]
         px-3 py-3
-        sm:grid-cols-6 sm:gap-2
+        sm:grid-cols-7 sm:gap-2
         lg:hidden
       "
     >
@@ -214,7 +222,7 @@ export function CustomerAccountShell({
 
       <div className="grc-layout">
 
-        {/* DESKTOP SIDEBAR ONLY */}
+        {/* DESKTOP SIDEBAR */}
 
         <aside className="grc-sidebar hidden! lg:flex!">
           <div className="grc-sidebar__content">
@@ -273,18 +281,38 @@ export function CustomerAccountShell({
 
           <header className="grc-topbar max-lg:static!">
 
-            {/* MOBILE BRAND AND ACCOUNT */}
+            {/* MOBILE BRAND AND QUICK ACTIONS */}
 
             <div className="flex min-w-0 items-center justify-between gap-3 px-4 pt-3 lg:hidden">
               <Brand />
 
-              <Link
-                href="/account/settings"
-                className="grc-topbar__avatar shrink-0"
-                aria-label="Account settings"
-              >
-                <span>{firstLetter}</span>
-              </Link>
+              <div className="flex shrink-0 items-center gap-2">
+
+                <Link
+                  href="/account/notifications"
+                  aria-label="Notifications"
+                  aria-current={
+                    active === 'notifications'
+                      ? 'page'
+                      : undefined
+                  }
+                  className="inline-flex size-11 items-center justify-center rounded-full border border-[var(--gr-theme-border)]"
+                >
+                  <Bell
+                    size={21}
+                    aria-hidden="true"
+                  />
+                </Link>
+
+                <Link
+                  href="/account/settings"
+                  className="grc-topbar__avatar shrink-0"
+                  aria-label="Account settings"
+                >
+                  <span>{firstLetter}</span>
+                </Link>
+
+              </div>
             </div>
 
             {/* SEARCH AND DESKTOP SHORTCUTS */}
@@ -316,6 +344,22 @@ export function CustomerAccountShell({
                 </Link>
 
                 <Link
+                  href="/account/notifications"
+                  aria-label="Notifications"
+                  aria-current={
+                    active === 'notifications'
+                      ? 'page'
+                      : undefined
+                  }
+                  className="inline-flex size-11 items-center justify-center rounded-full border border-[var(--gr-theme-border)]"
+                >
+                  <Bell
+                    size={21}
+                    aria-hidden="true"
+                  />
+                </Link>
+
+                <Link
                   href="/account/settings"
                   className="grc-topbar__avatar"
                   aria-label="Account settings"
@@ -325,12 +369,8 @@ export function CustomerAccountShell({
               </nav>
             </div>
 
-            {/* VISIBLE MOBILE NAVIGATION */}
-
             <MobileNavigation active={active} />
           </header>
-
-          {/* PAGE CONTENT */}
 
           <main
             id="customer-content"

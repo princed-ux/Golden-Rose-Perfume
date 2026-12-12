@@ -219,8 +219,8 @@ async function OrderSummary({
     );
 
     if (error || !data) {
-      return <Unavailable />;
-    }
+  throw new Error('Order summary unavailable.');
+}
 
     quote = parseQuote(data);
 
