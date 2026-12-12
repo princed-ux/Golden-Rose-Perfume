@@ -1,0 +1,329 @@
+/* =========================================================
+   GOLDEN ROSE PERFUME
+   DESKTOP BUSINESS SERVICES
+   ========================================================= */
+
+.grbc-desktop-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--gr-theme-bg, #f7f4ef);
+  color: var(--gr-theme-text, #30261e);
+}
+
+.grbc-desktop-controls {
+  min-width: 0;
+  min-height: 0;
+  background: var(--gr-theme-bg, #f7f4ef);
+}
+
+.grbc-desktop-controls.is-open {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.grbc-desktop-toolbar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--gr-theme-border, #e1d6c6);
+  background: var(--gr-theme-surface, #ffffff);
+}
+
+.grbc-desktop-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--gr-theme-text, #30261e);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.grbc-desktop-toolbar-title svg {
+  flex-shrink: 0;
+  color: var(--gr-theme-gold, #795321);
+}
+
+.grbc-desktop-toolbar-title strong {
+  font-weight: 650;
+}
+
+.grbc-desktop-toolbar .grbc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.grbc-desktop-toolbar .gd-primary,
+.grbc-desktop-toolbar .gd-secondary,
+.grbc-order-hint .gd-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 9px 13px;
+  border: 1px solid var(--gr-theme-border, #e1d6c6);
+  border-radius: 9px;
+  color: var(--gr-theme-text, #30261e);
+  background: var(--gr-theme-surface, #ffffff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.grbc-desktop-toolbar .gd-primary {
+  border-color: var(--gr-theme-accent-border, #c4a573);
+  color: var(--gr-theme-on-gold, #2b2016);
+  background: var(--gr-theme-button, #dfc293);
+}
+
+.grbc-desktop-toolbar button:hover:not(:disabled),
+.grbc-order-hint button:hover:not(:disabled) {
+  border-color: var(--gr-theme-gold, #795321);
+}
+
+.grbc-desktop-toolbar button:focus-visible,
+.grbc-order-hint button:focus-visible,
+.grbc-order-hint input:focus-visible {
+  outline: 2px solid var(--gr-theme-gold, #795321);
+  outline-offset: 3px;
+}
+
+.grbc-desktop-toolbar button:disabled,
+.grbc-order-hint button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   ADVANCED WORKSPACE CONTENT
+   ========================================================= */
+
+.grbc-desktop-content {
+  box-sizing: border-box;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.grbc-desktop-content > .gr-msg-workspace {
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.grbc-desktop-content[hidden],
+.grbc-desktop-core[hidden] {
+  display: none !important;
+}
+
+/* =========================================================
+   PRESERVE ORIGINAL DESKTOP WORKSPACE
+   ========================================================= */
+
+.grbc-desktop-core {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.grbc-desktop-core .gd-workspace {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+}
+
+/* =========================================================
+   ASSOCIATED CUSTOMER ORDER
+   ========================================================= */
+
+.grbc-order-hint {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(180px, 280px)
+    auto;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--gr-theme-accent-border, #c4a573);
+  border-radius: 13px;
+  background: var(--gr-theme-accent-soft, #f5e7cd);
+  color: var(--gr-theme-text, #30261e);
+}
+
+.grbc-order-hint strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.grbc-order-hint p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--gr-theme-muted, #675949);
+}
+
+.grbc-order-hint label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.grbc-order-hint input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid var(--gr-theme-border, #e1d6c6);
+  border-radius: 8px;
+  background: var(--gr-theme-input, #fffdfa);
+  color: var(--gr-theme-text, #30261e);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.grbc-order-hint .grbc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* =========================================================
+   RESPONSIVE DESKTOP AND TABLET WINDOWS
+   ========================================================= */
+
+@media (max-width: 1200px) {
+  .grbc-desktop-toolbar {
+    gap: 10px;
+    padding: 10px 14px;
+  }
+
+  .grbc-desktop-toolbar .grbc-actions {
+    gap: 6px;
+  }
+
+  .grbc-desktop-toolbar .gd-primary,
+  .grbc-desktop-toolbar .gd-secondary {
+    min-height: 36px;
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+
+  .grbc-order-hint {
+    grid-template-columns:
+      minmax(0, 1fr)
+      minmax(180px, 280px);
+  }
+
+  .grbc-order-hint .grbc-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 850px) {
+  .grbc-desktop-toolbar {
+    align-items: flex-start;
+  }
+
+  .grbc-desktop-toolbar-title {
+    width: 100%;
+  }
+
+  .grbc-desktop-toolbar .grbc-actions {
+    width: 100%;
+  }
+
+  .grbc-desktop-content {
+    padding: 14px;
+  }
+
+  .grbc-order-hint {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .grbc-desktop-content {
+    padding: 10px;
+  }
+
+  .grbc-desktop-toolbar .grbc-actions {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+
+  .grbc-desktop-toolbar button {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+/* =========================================================
+   PRINTING
+
+   Preserve existing invoice, receipt and dispatch
+   printing styles. Additional navigation must not
+   appear on printed business documents.
+   ========================================================= */
+
+@media print {
+  .grbc-desktop-toolbar,
+  .grbc-order-hint {
+    display: none !important;
+  }
+
+  .grbc-desktop-shell {
+    display: block;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: transparent;
+  }
+
+  .grbc-desktop-controls.is-open,
+  .grbc-desktop-content,
+  .grbc-desktop-core {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+}
